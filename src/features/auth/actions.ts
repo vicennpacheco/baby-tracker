@@ -1,6 +1,7 @@
 "use server";
 
 import type { AuthError } from "@supabase/supabase-js";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import {
@@ -86,11 +87,41 @@ export async function verifyEmailOtp(input: unknown): Promise<ActionResult> {
   redirect("/");
 }
 
+async function clearLocalSession(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+): Promise<void> {
+  try {
+    await supabase.auth.signOut({ scope: "local" });
+  } catch {
+    // The network failure is already logged above; cookie cleanup below
+    // guarantees /login will not loop back to "/".
+  } finally {
+    const cookieStore = await cookies();
+    for (const { name } of cookieStore.getAll()) {
+      if (name.startsWith("sb-") && name.includes("-auth-token")) {
+        cookieStore.delete(name);
+      }
+    }
+  }
+}
+
 // Always redirects; typed like the other actions so clients can call it
 // through callAction, which turns a dropped connection into a toast.
 export async function signOut(): Promise<ActionResult> {
   const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.auth.signOut();
-  if (error) handleActionError("signOut", error);
+  let failed = false;
+  try {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      failed = true;
+      handleActionError("signOut", error);
+    }
+  } catch (error) {
+    failed = true;
+    handleActionError("signOut", error);
+  }
+  if (failed) {
+    await clearLocalSession(supabase);
+  }
   redirect("/login");
 }

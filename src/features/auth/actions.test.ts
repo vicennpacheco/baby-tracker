@@ -8,15 +8,29 @@ import {
 
 // Supabase Auth is a network service: its answers are doubled here, with
 // the error shapes the actions branch on (code and HTTP status).
-const { signInWithOtp, verifyOtp, signOutOfSupabase } = vi.hoisted(() => ({
+const {
+  signInWithOtp,
+  verifyOtp,
+  signOutOfSupabase,
+  getCookies,
+  deleteCookie,
+} = vi.hoisted(() => ({
   signInWithOtp: vi.fn(),
   verifyOtp: vi.fn(),
   signOutOfSupabase: vi.fn(),
+  getCookies: vi.fn<() => { name: string; value: string }[]>(() => []),
+  deleteCookie: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: async () => ({
     auth: { signInWithOtp, verifyOtp, signOut: signOutOfSupabase },
+  }),
+}));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: getCookies,
+    delete: deleteCookie,
   }),
 }));
 vi.mock("next/navigation", () => ({
@@ -40,6 +54,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+  signOutOfSupabase.mockReset();
+  getCookies.mockReturnValue([]);
   consoleError.mockRestore();
 });
 
@@ -159,12 +175,52 @@ describe("verifyEmailOtp", () => {
 });
 
 describe("signOut", () => {
-  it("goes to the login even when Supabase fails, logging only the failure", async () => {
-    signOutOfSupabase.mockResolvedValue({
-      error: authError("unexpected_failure", 500),
-    });
+  it("redirects to login directly when Supabase sign-out succeeds", async () => {
+    signOutOfSupabase.mockResolvedValue({ error: null });
+
+    await expect(signOut()).rejects.toThrow("REDIRECT:/login");
+    expect(signOutOfSupabase).toHaveBeenCalledTimes(1);
+    expect(signOutOfSupabase).toHaveBeenCalledWith();
+    expect(deleteCookie).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it("clears the local session and auth cookies before redirecting when Supabase returns an error", async () => {
+    signOutOfSupabase
+      .mockResolvedValueOnce({
+        error: authError("unexpected_failure", 500),
+      })
+      .mockResolvedValueOnce({ error: null });
+    getCookies.mockReturnValue([
+      { name: "sb-proj-auth-token.0", value: "chunk0" },
+      { name: "sb-proj-auth-token.1", value: "chunk1" },
+      { name: "theme", value: "dark" },
+    ]);
 
     await expect(signOut()).rejects.toThrow("REDIRECT:/login");
     expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(signOutOfSupabase).toHaveBeenNthCalledWith(1);
+    expect(signOutOfSupabase).toHaveBeenNthCalledWith(2, { scope: "local" });
+    expect(deleteCookie).toHaveBeenCalledWith("sb-proj-auth-token.0");
+    expect(deleteCookie).toHaveBeenCalledWith("sb-proj-auth-token.1");
+    expect(deleteCookie).not.toHaveBeenCalledWith("theme");
+  });
+
+  it("clears the local session and auth cookies even when network calls throw", async () => {
+    signOutOfSupabase
+      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockRejectedValueOnce(new TypeError("fetch failed"));
+    getCookies.mockReturnValue([
+      { name: "sb-proj-auth-token", value: "jwt" },
+      { name: "sb-proj-auth-token-code-verifier", value: "verifier" },
+    ]);
+
+    await expect(signOut()).rejects.toThrow("REDIRECT:/login");
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(signOutOfSupabase).toHaveBeenNthCalledWith(2, { scope: "local" });
+    expect(deleteCookie).toHaveBeenCalledWith("sb-proj-auth-token");
+    expect(deleteCookie).toHaveBeenCalledWith(
+      "sb-proj-auth-token-code-verifier",
+    );
   });
 });
