@@ -4,7 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { getMemberByUserId } from "@/features/auth/queries";
-import { requireMember, requireUserId } from "@/features/auth/session";
+import {
+  hasCurrentPrivacyConsent,
+  requireMember,
+  requireUserId,
+} from "@/features/auth/session";
 import { formatInviteCode } from "@/features/household/invite-code";
 import { matchesBabyName } from "@/features/household/delete-confirmation";
 import {
@@ -37,6 +41,8 @@ import { env } from "@/lib/env";
 const INVALID_CODE_MESSAGE =
   "Ese código no vale o ha caducado. Pide uno nuevo.";
 const FULL_HOUSEHOLD_MESSAGE = "Esta familia ya está completa.";
+const CONSENT_REQUIRED_MESSAGE =
+  "Antes de continuar, acepta la política de privacidad.";
 
 /**
  * The baby's birth date as the household-local midnight (§2.5), or a field
@@ -78,6 +84,9 @@ export async function createHousehold(input: unknown): Promise<ActionResult> {
   if (!(birthDate instanceof Date)) return birthDate;
 
   try {
+    if (!(await hasCurrentPrivacyConsent(userId))) {
+      return actionError("CONFLICT", CONSENT_REQUIRED_MESSAGE);
+    }
     if (!(await getMemberByUserId(userId))) {
       await db.household.create({
         data: {
@@ -162,6 +171,9 @@ export async function joinHousehold(input: unknown): Promise<ActionResult> {
   if (!parsed.success) return validationError(parsed.error);
 
   try {
+    if (!(await hasCurrentPrivacyConsent(userId))) {
+      return actionError("CONFLICT", CONSENT_REQUIRED_MESSAGE);
+    }
     const isJoined = await db.$transaction(async (tx) => {
       const now = new Date();
       const invite = await tx.householdInvite.findFirst({
@@ -332,7 +344,7 @@ export async function updateBaby(input: unknown): Promise<ActionResult> {
  * is deleting the family. On success it redirects to /join.
  */
 export async function leaveHousehold(): Promise<ActionResult> {
-  const member = await requireMember();
+  const member = await requireMember({ allowWithoutConsent: true });
   if (member.role !== "MEMBER") {
     return actionError(
       "CONFLICT",
@@ -369,7 +381,7 @@ export async function leaveHousehold(): Promise<ActionResult> {
  * it redirects to /join.
  */
 export async function deleteHousehold(input: unknown): Promise<ActionResult> {
-  const member = await requireMember();
+  const member = await requireMember({ allowWithoutConsent: true });
   const parsed = deleteHouseholdSchema.safeParse(input);
   if (!parsed.success) return validationError(parsed.error);
   if (member.role !== "OWNER") {

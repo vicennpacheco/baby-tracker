@@ -3,10 +3,12 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
+import { PRIVACY_POLICY_VERSION } from "@/features/auth/privacy-version";
 import {
   type CurrentBaby,
   getMemberByUserId,
   getPrimaryBaby,
+  hasPrivacyConsent,
   type Member,
 } from "@/features/auth/queries";
 import { createSupabaseReadOnlyServerClient } from "@/lib/supabase/server";
@@ -28,6 +30,15 @@ export const getSessionUserId = cache(async (): Promise<string | null> => {
 const getMemberForUser = cache(getMemberByUserId);
 
 /**
+ * Whether `userId` has accepted the current privacy policy version (cached per
+ * request, decision 095).
+ */
+export const hasCurrentPrivacyConsent = cache(
+  async (userId: string): Promise<boolean> =>
+    hasPrivacyConsent(userId, PRIVACY_POLICY_VERSION),
+);
+
+/**
  * For flows that run before having a household (create one, join one):
  * a valid session or a redirect to the login. Call it outside try/catch.
  */
@@ -39,24 +50,39 @@ export async function requireUserId(): Promise<string> {
 
 /**
  * Guard of the onboarding screens (/join/*): a valid session or the login,
- * and home for users who already belong to a household. Call it outside
- * try/catch.
+ * explicit privacy consent first, and home for users who already belong to a
+ * household. Call it outside try/catch.
  */
 export async function requireNoHousehold(): Promise<string> {
   const userId = await requireUserId();
+  if (!(await hasCurrentPrivacyConsent(userId))) redirect("/consent");
   if (await getMemberForUser(userId)) redirect("/");
   return userId;
 }
 
+export type RequireMemberOptions = {
+  /**
+   * Lets existing users exercise exit/deletion rights without first accepting
+   * the current privacy policy (decision 095).
+   */
+  allowWithoutConsent?: boolean;
+};
+
 /**
  * Entry point of every authenticated page and Server Action. Redirects to the
- * login without a session, and to /join when the user has no household yet.
+ * login without a session, to /consent while the current policy is unaccepted
+ * (unless allowWithoutConsent is set), and to /join without a household.
  * redirect() throws, so call it outside any try/catch.
  */
-export async function requireMember(): Promise<Member> {
+export async function requireMember(
+  options?: RequireMemberOptions,
+): Promise<Member> {
   const userId = await requireUserId();
-
   const member = await getMemberForUser(userId);
+  const needsConsent =
+    !options?.allowWithoutConsent && !(await hasCurrentPrivacyConsent(userId));
+
+  if (needsConsent) redirect("/consent");
   if (!member) redirect("/join");
 
   return member;

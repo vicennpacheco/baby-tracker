@@ -19,6 +19,7 @@ vi.mock("@/lib/env", () => ({ env: { APP_TIMEZONE: "Europe/Madrid" } }));
 vi.mock("@/lib/db", () => ({ db: { household: { create: createMock } } }));
 vi.mock("@/features/auth/queries", () => ({ getMemberByUserId }));
 vi.mock("@/features/auth/session", () => ({
+  hasCurrentPrivacyConsent: vi.fn(async () => true),
   requireUserId: vi.fn(async () => "5eed0000-0000-4000-8000-0000000000aa"),
   requireMember: vi.fn(),
 }));

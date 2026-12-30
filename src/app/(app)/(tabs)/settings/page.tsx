@@ -1,4 +1,4 @@
-import { UserPlus } from "lucide-react";
+import { Shield, UserPlus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
@@ -17,6 +17,8 @@ import {
   listHouseholdMembers,
 } from "@/features/household/queries";
 import { MAX_HOUSEHOLD_MEMBERS } from "@/features/household/service";
+import { DeleteAccountDialog } from "@/features/privacy/components/delete-account-dialog";
+import { ExportDataButton } from "@/features/privacy/components/export-data-button";
 import {
   formatBabyAge,
   formatRelativeDayTime,
@@ -47,7 +49,26 @@ export default function SettingsPage(): ReactNode {
           </h2>
           <ThemeChoice />
         </section>
-        <Suspense fallback={<SectionSkeleton rows={1} />}>
+        <section
+          aria-labelledby="privacy-title"
+          className="flex flex-col gap-3"
+        >
+          <h2 id="privacy-title" className="text-lg font-semibold">
+            Privacidad y datos
+          </h2>
+          <ExportDataButton />
+          <Link
+            href="/privacy"
+            className={cn(
+              buttonVariants({ variant: "outline", size: "lg" }),
+              "h-12 w-full text-base",
+            )}
+          >
+            <Shield aria-hidden className="size-5" />
+            Política de privacidad de Nidly
+          </Link>
+        </section>
+        <Suspense fallback={<SectionSkeleton rows={2} />}>
           <DangerSection />
         </Suspense>
         <p className="text-sm text-muted-foreground">
@@ -76,13 +97,21 @@ async function DangerSection(): Promise<ReactNode> {
   const { member, baby } = await requireBaby();
   const members = await listHouseholdMembers(member.householdId);
   const partner = members.find(({ userId }) => userId !== member.userId);
+  const partnerName = partner?.displayName ?? null;
 
   return (
-    <DangerZone
-      role={member.role}
-      babyName={baby.name}
-      partnerName={partner?.displayName ?? null}
-    />
+    <div className="flex flex-col gap-4">
+      <DangerZone
+        role={member.role}
+        babyName={baby.name}
+        partnerName={partnerName}
+      />
+      <DeleteAccountDialog
+        role={member.role}
+        babyName={baby.name}
+        partnerName={partnerName}
+      />
+    </div>
   );
 }
 

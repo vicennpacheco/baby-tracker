@@ -1,4 +1,10 @@
-import { getMemberByUserId, type Member } from "@/features/auth/queries";
+import { PRIVACY_POLICY_VERSION } from "@/features/auth/privacy-version";
+import {
+  getMemberByUserId,
+  hasPrivacyConsent,
+  type Member,
+} from "@/features/auth/queries";
+import type { RequireMemberOptions } from "@/features/auth/session";
 
 /**
  * Session double for Server Action integration tests:
@@ -10,11 +16,24 @@ import { getMemberByUserId, type Member } from "@/features/auth/queries";
  */
 export const session: { userId: string } = { userId: "" };
 
+export async function getSessionUserId(): Promise<string | null> {
+  return session.userId || null;
+}
+
 export async function requireUserId(): Promise<string> {
+  if (!session.userId) throw new Error("REDIRECT:/login");
   return session.userId;
 }
 
-export async function requireMember(): Promise<Member> {
+export async function hasCurrentPrivacyConsent(
+  userId: string,
+): Promise<boolean> {
+  return hasPrivacyConsent(userId, PRIVACY_POLICY_VERSION);
+}
+
+export async function requireMember(
+  _options?: RequireMemberOptions,
+): Promise<Member> {
   // Read before the first await: concurrent tests switch `session.userId`
   // between calls.
   const userId = session.userId;

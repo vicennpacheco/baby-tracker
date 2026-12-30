@@ -23,6 +23,7 @@ import {
   createHealthRecord,
   createInvite,
   createMember,
+  createPrivacyConsent,
   createSleepSession,
 } from "@/test/factories";
 import { session } from "@/test/session-double";
@@ -51,9 +52,22 @@ function validInput(): Record<string, unknown> {
   };
 }
 
+async function consentedUser(): Promise<string> {
+  const userId = randomUUID();
+  await createPrivacyConsent(userId);
+  return userId;
+}
+
 describe("createHousehold", () => {
-  it("creates the household, its OWNER and the baby, then goes home", async () => {
+  it("refuses to create a household without recorded privacy consent", async () => {
     session.userId = randomUUID();
+    const result = await createHousehold(validInput());
+    expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+    expect(await db.household.count()).toBe(0);
+  });
+
+  it("creates the household, its OWNER and the baby, then goes home", async () => {
+    session.userId = await consentedUser();
     await expect(createHousehold(validInput())).rejects.toThrow("REDIRECT:/");
 
     const member = await db.householdMember.findUniqueOrThrow({
@@ -68,7 +82,7 @@ describe("createHousehold", () => {
   });
 
   it("is idempotent on a repeated submit with the same ids", async () => {
-    session.userId = randomUUID();
+    session.userId = await consentedUser();
     const input = validInput();
     await expect(createHousehold(input)).rejects.toThrow("REDIRECT:/");
     await expect(createHousehold(input)).rejects.toThrow("REDIRECT:/");
@@ -76,7 +90,7 @@ describe("createHousehold", () => {
   });
 
   it("creates a single household on a simultaneous double tap", async () => {
-    session.userId = randomUUID();
+    session.userId = await consentedUser();
     const input = validInput();
     const outcomes = await Promise.allSettled([
       createHousehold(input),
@@ -95,7 +109,7 @@ describe("createHousehold", () => {
   });
 
   it("returns field errors and writes nothing on invalid input", async () => {
-    session.userId = randomUUID();
+    session.userId = await consentedUser();
     const result = await createHousehold({ ...validInput(), babyName: " " });
     expect(result).toMatchObject({
       ok: false,
@@ -109,6 +123,7 @@ describe("createHousehold", () => {
 
   it("does not create a second household for a user who already has one", async () => {
     const family = await createFamily();
+    await createPrivacyConsent(family.userId);
     session.userId = family.userId;
     await expect(createHousehold(validInput())).rejects.toThrow("REDIRECT:/");
     expect(await db.household.count()).toBe(1);
@@ -156,7 +171,7 @@ describe("createHouseholdInvite", () => {
     session.userId = family.userId;
     await createHouseholdInvite();
 
-    session.userId = randomUUID();
+    session.userId = await consentedUser();
     expect(
       await joinHousehold({ displayName: "Pablo", code: firstCode }),
     ).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
@@ -182,9 +197,23 @@ describe("createHouseholdInvite", () => {
 });
 
 describe("joinHousehold", () => {
+  it("refuses to join a household without recorded privacy consent", async () => {
+    const { family, code } = await familyWithInvite();
+    session.userId = randomUUID();
+
+    const result = await joinHousehold({ displayName: "Pablo", code });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+    expect(
+      await db.householdInvite.findFirst({
+        where: { householdId: family.householdId },
+      }),
+    ).toMatchObject({ usedAt: null, usedById: null });
+  });
+
   it("adds the user as MEMBER, spends the code and goes home", async () => {
     const { family, code } = await familyWithInvite();
-    const partnerId = randomUUID();
+    const partnerId = await consentedUser();
     session.userId = partnerId;
 
     const typedOnAPhone = code.toLowerCase().replace("-", " ");
@@ -203,7 +232,7 @@ describe("joinHousehold", () => {
 
   it("answers unknown, used and expired codes identically", async () => {
     const { family, code } = await familyWithInvite();
-    session.userId = randomUUID();
+    session.userId = await consentedUser();
     await expect(joinHousehold({ displayName: "Pablo", code })).rejects.toThrow(
       "REDIRECT:/",
     );
@@ -213,7 +242,7 @@ describe("joinHousehold", () => {
       expiresAt: new Date(Date.now() - 1000),
     });
 
-    session.userId = randomUUID();
+    session.userId = await consentedUser();
     const results = await Promise.all([
       joinHousehold({ displayName: "Eva", code }), // used
       joinHousehold({ displayName: "Eva", code: "EXP1RED000" }), // expired
@@ -231,6 +260,8 @@ describe("joinHousehold", () => {
 
   it("lets exactly one of two simultaneous redemptions win", async () => {
     const { family, code } = await familyWithInvite();
+    const firstJoiner = await consentedUser();
+    const secondJoiner = await consentedUser();
 
     const attempt = (userId: string): Promise<string> => {
       // The mocked requireUserId reads session.userId synchronously, before
@@ -239,8 +270,8 @@ describe("joinHousehold", () => {
       return outcomeOf(joinHousehold({ displayName: "Pablo", code }));
     };
     const outcomes = await Promise.all([
-      attempt(randomUUID()),
-      attempt(randomUUID()),
+      attempt(firstJoiner),
+      attempt(secondJoiner),
     ]);
 
     expect(outcomes.filter((outcome) => outcome === "REDIRECT:/")).toHaveLength(
@@ -263,7 +294,7 @@ describe("joinHousehold", () => {
       displayName: "Pablo",
     });
 
-    session.userId = randomUUID();
+    session.userId = await consentedUser();
     expect(await joinHousehold({ displayName: "Eva", code })).toMatchObject({
       ok: false,
       error: { code: "CONFLICT" },
@@ -278,6 +309,7 @@ describe("joinHousehold", () => {
   it("keeps an existing household and rejects joining another", async () => {
     const { family, code } = await familyWithInvite();
     const other = await createFamily();
+    await createPrivacyConsent(other.userId);
     session.userId = other.userId;
 
     expect(await joinHousehold({ displayName: "Ana", code })).toMatchObject({
@@ -348,7 +380,7 @@ describe("removeHouseholdMember", () => {
     await removeHouseholdMember({ userId: family.partner });
 
     await expect(pendingInvites(family.householdId)).resolves.toBe(0);
-    session.userId = randomUUID();
+    session.userId = await consentedUser();
     const joined = await joinHousehold({
       displayName: "Intrusa",
       code: "ABCDE-FGHJK",
@@ -440,7 +472,7 @@ describe("revokeHouseholdInvite", () => {
     await expect(
       db.householdInvite.count({ where: { householdId: family.householdId } }),
     ).resolves.toBe(1);
-    session.userId = randomUUID();
+    session.userId = await consentedUser();
     await expect(
       joinHousehold({ displayName: "Pablo", code }),
     ).resolves.toMatchObject({ ok: false, error: { code: "VALIDATION" } });
@@ -457,7 +489,7 @@ describe("revokeHouseholdInvite", () => {
 
   it("leaves a coherent household when racing a redemption", async () => {
     const { family, code } = await familyWithInvite();
-    const joiner = randomUUID();
+    const joiner = await consentedUser();
 
     const [joined] = await Promise.all([
       outcomeOf(
@@ -684,7 +716,7 @@ describe("deleteHousehold", () => {
 
   it("leaves no member behind when a code is redeemed meanwhile", async () => {
     const { family, code } = await familyWithInvite();
-    const joiner = randomUUID();
+    const joiner = await consentedUser();
 
     await Promise.all([
       outcomeOf(

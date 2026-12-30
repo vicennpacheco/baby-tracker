@@ -59,3 +59,18 @@ export async function getPrimaryBaby(
     select: { id: true, name: true, birthDate: true },
   });
 }
+
+/**
+ * Whether the user has recorded explicit consent for `policyVersion`
+ * (decision 095). Uses the unique index on (user_id, policy_version).
+ */
+export async function hasPrivacyConsent(
+  userId: string,
+  policyVersion: string,
+): Promise<boolean> {
+  const consent = await db.privacyConsent.findUnique({
+    where: { userId_policyVersion: { userId, policyVersion } },
+    select: { id: true },
+  });
+  return consent !== null;
+}

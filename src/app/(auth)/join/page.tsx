@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { SignOutButton } from "@/features/auth/components/sign-out-button";
 import { requireNoHousehold } from "@/features/auth/session";
 import { JoinOptions } from "@/features/household/components/join-options";
+import { DeleteAccountDialog } from "@/features/privacy/components/delete-account-dialog";
 
 export const metadata: Metadata = { title: "Tu familia · Nidly" };
 
@@ -29,9 +30,10 @@ async function JoinPageActions(): Promise<ReactNode> {
   await requireNoHousehold();
 
   return (
-    <div className="mt-auto flex flex-col gap-6">
+    <div className="mt-auto flex flex-col gap-4">
       <JoinOptions />
       <SignOutButton />
+      <DeleteAccountDialog role={null} babyName={null} partnerName={null} />
     </div>
   );
 }
