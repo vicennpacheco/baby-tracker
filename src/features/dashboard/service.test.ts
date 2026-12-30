@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  hasLoadedTodayRecords,
   summarizeDay,
   summarizeFeedings,
   summarizeSleep,
@@ -216,5 +217,69 @@ describe("summarizeSleep", () => {
     expect(summarizeSleep(sleepSessions, OCT_2, LATER)).toEqual(
       summarizeDay({ ...EMPTY, sleepSessions }, OCT_2, LATER).sleep,
     );
+  });
+});
+
+describe("hasLoadedTodayRecords", () => {
+  const emptySummary = summarizeDay(EMPTY, OCT_1, LATER);
+  const nothingLoaded = {
+    summary: emptySummary,
+    lastFeeding: null,
+    activeFeeding: null,
+    activeSleep: null,
+    latestGrowth: null,
+  };
+
+  it("is false when every already-loaded Today query came back empty", () => {
+    expect(hasLoadedTodayRecords(nothingLoaded)).toBe(false);
+  });
+
+  it.each([
+    ["lastFeeding", { ...nothingLoaded, lastFeeding: { id: "f1" } }],
+    ["activeFeeding", { ...nothingLoaded, activeFeeding: { id: "f2" } }],
+    ["activeSleep", { ...nothingLoaded, activeSleep: { id: "s1" } }],
+    ["latestGrowth", { ...nothingLoaded, latestGrowth: { id: "g1" } }],
+    [
+      "today feeding count",
+      {
+        ...nothingLoaded,
+        summary: {
+          ...emptySummary,
+          feedings: { ...emptySummary.feedings, count: 1 },
+        },
+      },
+    ],
+    [
+      "overnight breast time",
+      {
+        ...nothingLoaded,
+        summary: {
+          ...emptySummary,
+          feedings: { ...emptySummary.feedings, breastMs: 60_000 },
+        },
+      },
+    ],
+    [
+      "today diaper",
+      {
+        ...nothingLoaded,
+        summary: {
+          ...emptySummary,
+          diapers: { total: 1, wet: 1, dirty: 0 },
+        },
+      },
+    ],
+    [
+      "overnight sleep time",
+      {
+        ...nothingLoaded,
+        summary: {
+          ...emptySummary,
+          sleep: { count: 0, totalMs: 60_000 },
+        },
+      },
+    ],
+  ])("is true when %s is already present", (_label, loaded) => {
+    expect(hasLoadedTodayRecords(loaded)).toBe(true);
   });
 });
