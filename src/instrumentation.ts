@@ -1,5 +1,8 @@
 import * as Sentry from "@sentry/nextjs";
 
+import { readPrismaCode } from "@/lib/action-result";
+import { sanitizeError } from "@/lib/sentry-privacy";
+
 /**
  * Error monitoring on the server and edge runtimes (decision 086). Each
  * runtime loads its own setup, so the Node-only HTTP integration never ends
@@ -16,5 +19,15 @@ export async function register(): Promise<void> {
 
 // Errors thrown while rendering Server Components, route handlers and
 // Server Actions that reach Next.js; handled ones are reported by
-// handleActionError.
-export const onRequestError = Sentry.captureRequestError;
+// handleActionError. Sanitized here as well as in scrubEvent (decision 091).
+export const onRequestError: typeof Sentry.captureRequestError = (
+  error,
+  request,
+  errorContext,
+) => {
+  Sentry.captureRequestError(
+    sanitizeError(error, readPrismaCode(error)),
+    request,
+    errorContext,
+  );
+};

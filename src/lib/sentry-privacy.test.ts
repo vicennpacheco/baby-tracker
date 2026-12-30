@@ -78,9 +78,190 @@ describe("scrubEvent", () => {
     expect(fetch?.data).toEqual({ url: "/api/reports/1", method: "GET" });
   });
 
-  it("leaves an event without request, user or breadcrumbs untouched", () => {
-    const bare: ErrorEvent = { type: undefined, message: "boom" };
-    expect(scrubEvent(bare)).toEqual(bare);
+  it("strips top-level message even on a bare event", () => {
+    const bare: ErrorEvent = {
+      type: undefined,
+      message: "Household 550e8400-e29b-41d4-a716-446655440000 has no baby",
+      logentry: {
+        message: "raw log %s",
+        params: ["secret"],
+      },
+    };
+    const result = scrubEvent(bare);
+    expect(result.message).toBeUndefined();
+    expect(result.logentry).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain("550e8400");
+    expect(JSON.stringify(result)).not.toContain("secret");
+  });
+
+  it("scrubs a realistic Prisma error from a Server Component or ErrorState", () => {
+    const babyId = "550e8400-e29b-41d4-a716-446655440000";
+    const householdId = "661f9511-f3ac-52e5-b827-557766551111";
+    const recordId = "7720a622-04bd-63f6-c938-668877662222";
+    const rawPrismaMessage = [
+      "Invalid `prisma.healthRecord.create()` invocation:",
+      "",
+      "{",
+      "  data: {",
+      `    id: "${recordId}",`,
+      `    babyId: "${babyId}",`,
+      '    name: "Paracetamol",',
+      '    notes: "Fiebre 39,2 °C",',
+      "    doseAmount: 2.5",
+      "  }",
+      "}",
+      "",
+      "Unique constraint failed on the fields: (`id`)",
+    ].join("\n");
+
+    const originalError = Object.assign(new Error(rawPrismaMessage), {
+      name: "PrismaClientKnownRequestError",
+      code: "P2002",
+      meta: { modelName: "HealthRecord", target: ["id"] },
+    });
+
+    const prismaEvent: ErrorEvent = {
+      type: undefined,
+      message: rawPrismaMessage,
+      transaction: `GET /health/${recordId}/edit`,
+      request: {
+        method: "GET",
+        url: `https://app.example/health/${recordId}/edit?day=2026-10-24`,
+        headers: { cookie: "sb=secret" },
+      },
+      user: { id: householdId, email: "parent@example.com" },
+      extra: {
+        meta: { target: ["id"] },
+        arguments: { notes: "Fiebre 39,2 °C", babyId },
+      },
+      tags: {
+        route: `/health/${recordId}/edit`,
+        action: "createHealthRecord",
+      },
+      breadcrumbs: [
+        {
+          category: "navigation",
+          data: {
+            from: `/health/${recordId}/edit?tab=1`,
+            to: `/feeding/${babyId}/edit`,
+          },
+        },
+        {
+          category: "fetch",
+          message: `POST /health/${recordId}`,
+          data: {
+            url: `/health/${recordId}?token=xyz`,
+            method: "POST",
+            body: '{"notes":"Fiebre 39,2 °C"}',
+          },
+        },
+      ],
+      exception: {
+        values: [
+          {
+            type: "PrismaClientKnownRequestError",
+            value: rawPrismaMessage,
+            mechanism: {
+              type: "generic",
+              handled: false,
+              data: { detail: rawPrismaMessage },
+            },
+            stacktrace: {
+              frames: [
+                {
+                  filename: `app:///src/features/health/queries.ts`,
+                  function: "getHealthRecord",
+                  lineno: 49,
+                  vars: { babyId, notes: "Fiebre 39,2 °C" },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    };
+
+    const result = scrubEvent(prismaEvent, {
+      originalException: originalError,
+    });
+    const serialized = JSON.stringify(result);
+
+    expect(result.message).toBeUndefined();
+    expect(result.extra).toBeUndefined();
+    expect(result.exception?.values?.[0]?.type).toBe(
+      "PrismaClientKnownRequestError",
+    );
+    expect(result.exception?.values?.[0]?.value).toBe(
+      "PrismaClientKnownRequestError (P2002)",
+    );
+    expect(result.exception?.values?.[0]?.mechanism).toEqual({
+      type: "generic",
+      handled: false,
+    });
+    expect(result.exception?.values?.[0]?.stacktrace?.frames?.[0]).toEqual({
+      filename: "app:///src/features/health/queries.ts",
+      function: "getHealthRecord",
+      lineno: 49,
+    });
+    expect(result.request?.url).toBe("https://app.example/health/[id]/edit");
+    expect(result.transaction).toBe("GET /health/[id]/edit");
+    expect(result.user).toEqual({ id: "[id]" });
+    expect(result.tags).toEqual({
+      route: "/health/[id]/edit",
+      action: "createHealthRecord",
+    });
+
+    for (const leaked of [
+      babyId,
+      householdId,
+      recordId,
+      "Paracetamol",
+      "Fiebre",
+      "doseAmount",
+      "Unique constraint",
+      "parent@example.com",
+      "token=xyz",
+    ]) {
+      expect(serialized).not.toContain(leaked);
+    }
+  });
+
+  it("replaces an unsanitized exception value with only its type when no code is available", () => {
+    const rawEvent: ErrorEvent = {
+      type: undefined,
+      exception: {
+        values: [
+          {
+            type: "Error",
+            value: "Household 550e8400-e29b-41d4-a716-446655440000 has no baby",
+          },
+        ],
+      },
+    };
+
+    const result = scrubEvent(rawEvent);
+    expect(result.exception?.values?.[0]?.value).toBe("Error");
+    expect(JSON.stringify(result)).not.toContain("550e8400");
+    expect(JSON.stringify(result)).not.toContain("Household");
+  });
+
+  it("preserves an already sanitized exception value with a Prisma code", () => {
+    const sanitizedEvent: ErrorEvent = {
+      type: undefined,
+      exception: {
+        values: [
+          {
+            type: "PrismaClientKnownRequestError",
+            value: "PrismaClientKnownRequestError (P2009)",
+          },
+        ],
+      },
+    };
+
+    const result = scrubEvent(sanitizedEvent);
+    expect(result.exception?.values?.[0]?.value).toBe(
+      "PrismaClientKnownRequestError (P2009)",
+    );
   });
 });
 

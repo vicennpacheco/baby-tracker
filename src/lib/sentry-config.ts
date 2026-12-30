@@ -1,4 +1,4 @@
-import type { Breadcrumb, ErrorEvent } from "@sentry/nextjs";
+import type { Breadcrumb, ErrorEvent, EventHint } from "@sentry/nextjs";
 
 import { publicEnv } from "@/lib/public-env";
 import { scrubEvent } from "@/lib/sentry-privacy";
@@ -8,7 +8,7 @@ export type SentryBaseOptions = {
   environment: string;
   sendDefaultPii: false;
   sendClientReports: false;
-  beforeSend: (event: ErrorEvent) => ErrorEvent;
+  beforeSend: (event: ErrorEvent, hint?: EventHint) => ErrorEvent;
   beforeBreadcrumb: (breadcrumb: Breadcrumb) => Breadcrumb | null;
 };
 
