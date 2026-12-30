@@ -8,11 +8,7 @@ import {
   requestEmailOtpSchema,
   verifyEmailOtpSchema,
 } from "@/features/auth/schemas";
-import {
-  claimSignupInvite,
-  releaseBetaInviteUse,
-  type SignupInviteClaim,
-} from "@/features/auth/signup-gate";
+import { validateSignupInvite } from "@/features/auth/signup-gate";
 import {
   actionError,
   type ActionResult,
@@ -68,23 +64,20 @@ export async function requestEmailOtp(input: unknown): Promise<ActionResult> {
     return actionError("UNEXPECTED", UNEXPECTED_MESSAGE);
   }
 
-  let claim: SignupInviteClaim | null = null;
-  const releaseIfBeta = async (): Promise<void> => {
-    if (claim?.kind === "beta") {
-      await releaseBetaInviteUse(claim.inviteId).catch(() => undefined);
-    }
-  };
-
   try {
+    let hasValidInvite = false;
     if (inviteCode) {
-      // Validated before touching Auth so invalid codes never reveal whether
-      // the email already has an account (decision 097).
-      claim = await claimSignupInvite(inviteCode);
-      if (!claim) {
+      // Validated read-only before touching Auth so invalid codes never reveal
+      // whether the email already has an account, and resending OTPs never
+      // burns a beta invite use. Atomic consumption lives in createHousehold
+      // and joinHousehold (decision 097).
+      const inviteKind = await validateSignupInvite(inviteCode);
+      if (!inviteKind) {
         return actionError("VALIDATION", INVALID_INVITE_MESSAGE, {
           inviteCode: [INVALID_INVITE_MESSAGE],
         });
       }
+      hasValidInvite = true;
     }
 
     // 60 s per-email cooldown applied identically for existing and unknown
@@ -93,35 +86,29 @@ export async function requestEmailOtp(input: unknown): Promise<ActionResult> {
       { rule: RATE_LIMIT_RULES.otpRequestEmailCooldown, value: email },
     ]);
     if (cooldown.status === "limited") {
-      await releaseIfBeta();
       return actionError("CONFLICT", COOLDOWN_MESSAGE);
     }
     if (cooldown.status === "error") {
-      await releaseIfBeta();
       return actionError("UNEXPECTED", UNEXPECTED_MESSAGE);
     }
 
     const supabase = await createSupabaseServerClient();
     const { error } = await supabase.auth.signInWithOtp({
       email,
-      options: { shouldCreateUser: claim !== null },
+      options: { shouldCreateUser: hasValidInvite },
     });
 
-    if (error && claim === null && isSignupDisabled(error)) {
+    if (error && !hasValidInvite && isSignupDisabled(error)) {
       // Same response as when a code is sent: never reveal whether an email
       // already has an account (decision 097).
       return ok();
     }
-    if (error) {
-      await releaseIfBeta();
-      if (isRateLimited(error)) {
-        return actionError("CONFLICT", COOLDOWN_MESSAGE);
-      }
-      return handleActionError("requestEmailOtp", error);
+    if (error && isRateLimited(error)) {
+      return actionError("CONFLICT", COOLDOWN_MESSAGE);
     }
+    if (error) return handleActionError("requestEmailOtp", error);
     return ok();
   } catch (error) {
-    await releaseIfBeta();
     return handleActionError("requestEmailOtp", error);
   }
 }

@@ -16,8 +16,7 @@ const {
   deleteCookie,
   getClientIp,
   checkRateLimits,
-  claimSignupInvite,
-  releaseBetaInviteUse,
+  validateSignupInvite,
 } = vi.hoisted(() => ({
   signInWithOtp: vi.fn(),
   verifyOtp: vi.fn(),
@@ -26,8 +25,7 @@ const {
   deleteCookie: vi.fn(),
   getClientIp: vi.fn(),
   checkRateLimits: vi.fn(),
-  claimSignupInvite: vi.fn(),
-  releaseBetaInviteUse: vi.fn(),
+  validateSignupInvite: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -47,8 +45,7 @@ vi.mock("@/lib/rate-limit", async (importOriginal) => {
   return { ...actual, checkRateLimits };
 });
 vi.mock("@/features/auth/signup-gate", () => ({
-  claimSignupInvite,
-  releaseBetaInviteUse,
+  validateSignupInvite,
 }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((path: string) => {
@@ -71,7 +68,6 @@ beforeEach(() => {
   consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
   getClientIp.mockResolvedValue("198.51.100.10");
   checkRateLimits.mockResolvedValue({ status: "allowed" });
-  releaseBetaInviteUse.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -95,7 +91,7 @@ describe("requestEmailOtp", () => {
       email: EMAIL,
       options: { shouldCreateUser: false },
     });
-    expect(claimSignupInvite).not.toHaveBeenCalled();
+    expect(validateSignupInvite).not.toHaveBeenCalled();
   });
 
   it("answers ok() identically when Supabase rejects an unknown email (no account enumeration)", async () => {
@@ -109,23 +105,22 @@ describe("requestEmailOtp", () => {
     });
   });
 
-  it("creates a new account when a valid beta invite code is provided", async () => {
-    claimSignupInvite.mockResolvedValue({ kind: "beta", inviteId: "b1" });
+  it("validates a beta invite code without consuming it and allows account creation", async () => {
+    validateSignupInvite.mockResolvedValue("beta");
     signInWithOtp.mockResolvedValue({ error: null });
 
     await expect(
       requestEmailOtp({ email: EMAIL, inviteCode: INVITE_CODE }),
     ).resolves.toEqual({ ok: true, data: undefined });
-    expect(claimSignupInvite).toHaveBeenCalledWith("ABCDEFGHJK");
+    expect(validateSignupInvite).toHaveBeenCalledWith("ABCDEFGHJK");
     expect(signInWithOtp).toHaveBeenCalledWith({
       email: EMAIL,
       options: { shouldCreateUser: true },
     });
-    expect(releaseBetaInviteUse).not.toHaveBeenCalled();
   });
 
-  it("creates a new account when a valid family invite code is provided (second parent)", async () => {
-    claimSignupInvite.mockResolvedValue({ kind: "household" });
+  it("validates a family invite code for the second parent", async () => {
+    validateSignupInvite.mockResolvedValue("household");
     signInWithOtp.mockResolvedValue({ error: null });
 
     await expect(
@@ -138,7 +133,7 @@ describe("requestEmailOtp", () => {
   });
 
   it("rejects an unknown, expired or exhausted invite code without touching Auth", async () => {
-    claimSignupInvite.mockResolvedValue(null);
+    validateSignupInvite.mockResolvedValue(null);
 
     await expect(
       requestEmailOtp({ email: EMAIL, inviteCode: INVITE_CODE }),
@@ -150,18 +145,6 @@ describe("requestEmailOtp", () => {
       },
     });
     expect(signInWithOtp).not.toHaveBeenCalled();
-  });
-
-  it("releases the beta invite use if Supabase Auth fails after claiming it", async () => {
-    claimSignupInvite.mockResolvedValue({ kind: "beta", inviteId: "b1" });
-    signInWithOtp.mockResolvedValue({
-      error: authError("unexpected_failure", 500),
-    });
-
-    await expect(
-      requestEmailOtp({ email: EMAIL, inviteCode: INVITE_CODE }),
-    ).resolves.toMatchObject({ ok: false, error: { code: "UNEXPECTED" } });
-    expect(releaseBetaInviteUse).toHaveBeenCalledWith("b1");
   });
 
   it("blocks when Postgres rate limit is exceeded without calling Supabase", async () => {

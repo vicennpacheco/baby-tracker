@@ -1,7 +1,11 @@
 import { createHmac } from "node:crypto";
 
 export type RateLimitScope =
-  "otp_request" | "otp_request_cooldown" | "otp_verify" | "household_join";
+  | "otp_request"
+  | "otp_request_cooldown"
+  | "otp_verify"
+  | "household_create"
+  | "household_join";
 
 export type RateLimitKind = "ip" | "email" | "user";
 
@@ -47,6 +51,18 @@ export const RATE_LIMIT_RULES = {
     scope: "otp_verify",
     kind: "email",
     maxAttempts: 8,
+    windowMs: FIFTEEN_MINUTES_MS,
+  },
+  householdCreateIp: {
+    scope: "household_create",
+    kind: "ip",
+    maxAttempts: 20,
+    windowMs: FIFTEEN_MINUTES_MS,
+  },
+  householdCreateUser: {
+    scope: "household_create",
+    kind: "user",
+    maxAttempts: 10,
     windowMs: FIFTEEN_MINUTES_MS,
   },
   householdJoinIp: {

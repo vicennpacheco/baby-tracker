@@ -17,6 +17,7 @@ afterEach(() => {
 const VALID_HOUSEHOLD = {
   householdId: "5eed0000-0000-4000-8000-000000000001",
   babyId: "5eed0000-0000-4000-8000-000000000002",
+  inviteCode: "abcde-fghjk",
   displayName: "  Ana ",
   babyName: "Lucía",
   babyBirthDate: "2026-08-27",
@@ -32,14 +33,17 @@ describe("createHouseholdSchema", () => {
     },
   );
 
-  it("trims names and keeps the date as YYYY-MM-DD", () => {
+  it("trims names, normalizes inviteCode and keeps the date as YYYY-MM-DD", () => {
     expect(createHouseholdSchema.parse(VALID_HOUSEHOLD)).toMatchObject({
+      inviteCode: "ABCDEFGHJK",
       displayName: "Ana",
       babyBirthDate: "2026-08-27",
     });
   });
 
   it.each([
+    ["inviteCode", ""],
+    ["inviteCode", "SHORT"],
     ["displayName", ""],
     ["babyName", "   "],
     ["babyBirthDate", "2026-02-31"],
