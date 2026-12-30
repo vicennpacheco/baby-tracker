@@ -22,7 +22,8 @@ export function LoginFlow(): ReactNode {
         </h1>
         {step.name === "email" && (
           <p className="text-muted-foreground">
-            Te enviamos un código a tu email. Sin contraseñas.
+            Te enviamos un código de 8 dígitos a tu email. Si es tu primera vez
+            en Nidly, necesitarás tu código de invitación.
           </p>
         )}
       </header>

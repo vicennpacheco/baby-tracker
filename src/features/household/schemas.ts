@@ -39,9 +39,22 @@ const babyFields = {
   babySex: z.enum(BABY_SEXES).optional(),
 };
 
+const inviteCodeField = z.string().transform((raw, ctx) => {
+  const code = normalizeInviteCode(raw);
+  if (!code) {
+    ctx.addIssue({
+      code: "custom",
+      message: "El código tiene 10 letras y números, como ABCDE-FGHJK.",
+    });
+    return z.NEVER;
+  }
+  return code;
+});
+
 export const createHouseholdSchema = z.object({
   householdId: z.uuid(),
   babyId: z.uuid(),
+  inviteCode: inviteCodeField,
   displayName,
   ...babyFields,
 });
@@ -58,17 +71,7 @@ export type UpdateBabyInput = z.infer<typeof updateBabySchema>;
 
 export const joinHouseholdSchema = z.object({
   displayName,
-  code: z.string().transform((raw, ctx) => {
-    const code = normalizeInviteCode(raw);
-    if (!code) {
-      ctx.addIssue({
-        code: "custom",
-        message: "El código tiene 10 letras y números, como ABCDE-FGHJK.",
-      });
-      return z.NEVER;
-    }
-    return code;
-  }),
+  code: inviteCodeField,
 });
 
 export type JoinHouseholdInput = z.infer<typeof joinHouseholdSchema>;

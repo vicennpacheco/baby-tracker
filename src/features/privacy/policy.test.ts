@@ -32,7 +32,7 @@ describe("privacy policy content", () => {
     expect(allText).not.toMatch(/\S+@\S+/);
   });
 
-  it("covers minor health data, processors, retention, rights, export and deletion", () => {
+  it("covers minor health data, processors, retention, rights, export, deletion, beta codes and rate limits", () => {
     const text = flattenSections(PRIVACY_POLICY_SECTIONS);
     expect(text).toContain("datos de salud de un menor");
     expect(text).toContain("Supabase");
@@ -40,6 +40,9 @@ describe("privacy policy content", () => {
     expect(text).toContain("Sentry");
     expect(text).toContain("exportar");
     expect(text).toContain("eliminar");
+    expect(text).toContain("beta");
+    expect(text).toContain("15 minutos");
+    expect(text).toContain("HMAC");
   });
 });
 

@@ -16,5 +16,5 @@ export function buildInviteMessage({
   code,
   appUrl,
 }: InviteMessageInput): string {
-  return `Únete a nuestra familia en Métricas Bebé: entra en ${appUrl} con tu email, pulsa «Tengo un código» y escribe ${code}. Caduca en 24 horas.`;
+  return `Únete a nuestra familia en Nidly: abre ${appUrl} y escribe tu email y el código ${code} para recibir el código de entrada; después pulsa «Tengo un código». Caduca en 24 horas.`;
 }

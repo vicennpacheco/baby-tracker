@@ -32,17 +32,24 @@ import {
   NotFoundError,
   ok,
   readPrismaCode,
+  UNEXPECTED_MESSAGE,
   validationError,
 } from "@/lib/action-result";
+import { getClientIp } from "@/lib/client-ip";
 import { parseDateOnly } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
+import { checkRateLimits, RATE_LIMIT_RULES } from "@/lib/rate-limit";
 
 const INVALID_CODE_MESSAGE =
   "Ese código no vale o ha caducado. Pide uno nuevo.";
+const INVALID_BETA_CODE_MESSAGE =
+  "Ese código beta no vale, ha caducado o ya se ha usado.";
 const FULL_HOUSEHOLD_MESSAGE = "Esta familia ya está completa.";
 const CONSENT_REQUIRED_MESSAGE =
   "Antes de continuar, acepta la política de privacidad.";
+const TOO_MANY_ATTEMPTS_MESSAGE =
+  "Demasiados intentos. Espera unos minutos y vuelve a probar.";
 
 /**
  * The baby's birth date as the household-local midnight (§2.5), or a field
@@ -59,6 +66,15 @@ function toBirthDate(value: string): Date | ActionResult<never> {
 /** Thrown inside the join transaction so the claimed invite rolls back too. */
 class HouseholdFullError extends Error {}
 
+/** Thrown inside createHousehold when the beta code cannot be claimed. */
+class InvalidBetaCodeError extends Error {}
+
+/**
+ * Thrown inside createHousehold when a racing call by the same user created
+ * the household first, rolling back any beta invite increment cleanly.
+ */
+class AlreadyHasHouseholdError extends Error {}
+
 /** Serializes invite creation and redemption per household (ADR-043). */
 async function lockHousehold(
   tx: Prisma.TransactionClient,
@@ -68,18 +84,38 @@ async function lockHousehold(
 }
 
 /**
- * Onboarding: the household, its OWNER (the caller) and the baby, created in
- * one statement. Idempotent: a double tap, or a user who already belongs to a
- * household, simply lands home. On success it redirects, so it only ever
- * returns errors.
+ * Onboarding: consumes a valid beta invite atomically inside the same
+ * transaction that creates the household, its OWNER and the baby (decision 097).
+ * Family invite codes are never accepted here; they only work in joinHousehold.
+ * Idempotent: repeating the action (even concurrently) once the user belongs
+ * to a household redirects home without spending another beta invite use.
  */
 export async function createHousehold(input: unknown): Promise<ActionResult> {
   const userId = await requireUserId();
   const parsed = createHouseholdSchema.safeParse(input);
   if (!parsed.success) return validationError(parsed.error);
 
-  const { householdId, babyId, displayName, babyName, babyBirthDate, babySex } =
-    parsed.data;
+  const clientIp = await getClientIp();
+  const limit = await checkRateLimits([
+    { rule: RATE_LIMIT_RULES.householdCreateIp, value: clientIp },
+    { rule: RATE_LIMIT_RULES.householdCreateUser, value: userId },
+  ]);
+  if (limit.status === "limited") {
+    return actionError("CONFLICT", TOO_MANY_ATTEMPTS_MESSAGE);
+  }
+  if (limit.status === "error") {
+    return actionError("UNEXPECTED", UNEXPECTED_MESSAGE);
+  }
+
+  const {
+    householdId,
+    babyId,
+    inviteCode,
+    displayName,
+    babyName,
+    babyBirthDate,
+    babySex,
+  } = parsed.data;
   const birthDate = toBirthDate(babyBirthDate);
   if (!(birthDate instanceof Date)) return birthDate;
 
@@ -87,8 +123,37 @@ export async function createHousehold(input: unknown): Promise<ActionResult> {
     if (!(await hasCurrentPrivacyConsent(userId))) {
       return actionError("CONFLICT", CONSENT_REQUIRED_MESSAGE);
     }
-    if (!(await getMemberByUserId(userId))) {
-      await db.household.create({
+
+    await db.$transaction(async (tx) => {
+      // Fast path: a user who already belongs to a household redirects home
+      // without touching beta_invites.
+      const existing = await tx.householdMember.findUnique({
+        where: { userId },
+        select: { id: true },
+      });
+      if (existing) return;
+
+      const now = new Date();
+      const [claimed] = await tx.$queryRaw<{ id: string }[]>`
+        UPDATE public.beta_invites
+        SET uses_count = uses_count + 1, updated_at = ${now}
+        WHERE code_hash = ${hashInviteCode(inviteCode)}
+          AND uses_count < max_uses
+          AND expires_at > ${now}
+        RETURNING id
+      `;
+
+      // Re-check after waiting on the beta_invites row lock: if a simultaneous
+      // double tap by the same user won first, throw to roll back our UPDATE
+      // so only one beta use is consumed, and still redirect home.
+      const createdByRace = await tx.householdMember.findUnique({
+        where: { userId },
+        select: { id: true },
+      });
+      if (createdByRace) throw new AlreadyHasHouseholdError();
+      if (!claimed) throw new InvalidBetaCodeError();
+
+      await tx.household.create({
         data: {
           id: householdId,
           name: `Familia de ${displayName}`,
@@ -99,14 +164,20 @@ export async function createHousehold(input: unknown): Promise<ActionResult> {
         },
         select: { id: true },
       });
-    }
+    });
   } catch (error) {
-    // A simultaneous double tap: the loser hits a unique key (household id or
-    // member userId) once the winner commits; the winner's household stands.
-    // If this lookup fails as well (database down), report the original
-    // error through the boundary instead of letting the action throw.
-    const existing = await getMemberByUserId(userId).catch(() => null);
-    if (!existing) return handleActionError("createHousehold", error);
+    if (!(error instanceof AlreadyHasHouseholdError)) {
+      if (error instanceof InvalidBetaCodeError) {
+        return actionError("VALIDATION", INVALID_BETA_CODE_MESSAGE, {
+          inviteCode: [INVALID_BETA_CODE_MESSAGE],
+        });
+      }
+      // A simultaneous double tap that raced past the lock (e.g. different beta
+      // codes) hits a unique key once the winner commits; the transaction rolled
+      // back our beta use, and the winner's household stands.
+      const existing = await getMemberByUserId(userId).catch(() => null);
+      if (!existing) return handleActionError("createHousehold", error);
+    }
   }
 
   revalidatePath("/");
@@ -169,6 +240,21 @@ export async function joinHousehold(input: unknown): Promise<ActionResult> {
   const userId = await requireUserId();
   const parsed = joinHouseholdSchema.safeParse(input);
   if (!parsed.success) return validationError(parsed.error);
+
+  const clientIp = await getClientIp();
+  const limit = await checkRateLimits([
+    { rule: RATE_LIMIT_RULES.householdJoinIp, value: clientIp },
+    { rule: RATE_LIMIT_RULES.householdJoinUser, value: userId },
+  ]);
+  if (limit.status === "limited") {
+    return actionError(
+      "CONFLICT",
+      "Demasiados intentos. Espera unos minutos y vuelve a probar.",
+    );
+  }
+  if (limit.status === "error") {
+    return actionError("UNEXPECTED", UNEXPECTED_MESSAGE);
+  }
 
   try {
     if (!(await hasCurrentPrivacyConsent(userId))) {

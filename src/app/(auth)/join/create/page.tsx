@@ -33,7 +33,7 @@ function CreateHouseholdSkeleton(): ReactNode {
   return (
     <>
       <PageHeader backHref="/join" title="Crea tu familia" />
-      <FormSkeleton fields={1} />
+      <FormSkeleton fields={2} />
     </>
   );
 }

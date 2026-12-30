@@ -17,6 +17,34 @@ describe("requestEmailOtpSchema", () => {
   it.each(["", "ana", "ana@", "@example.com"])("rejects %j", (email) => {
     expect(requestEmailOtpSchema.safeParse({ email }).success).toBe(false);
   });
+
+  it("treats a blank optional inviteCode as omitted", () => {
+    const parsed = requestEmailOtpSchema.parse({
+      email: "ana@example.com",
+      inviteCode: "   ",
+    });
+    expect(parsed.inviteCode).toBeUndefined();
+  });
+
+  it("normalizes a valid optional inviteCode", () => {
+    const parsed = requestEmailOtpSchema.parse({
+      email: "ana@example.com",
+      inviteCode: "abcde-fghjk",
+    });
+    expect(parsed).toEqual({
+      email: "ana@example.com",
+      inviteCode: "ABCDEFGHJK",
+    });
+  });
+
+  it("rejects a malformed optional inviteCode", () => {
+    expect(
+      requestEmailOtpSchema.safeParse({
+        email: "ana@example.com",
+        inviteCode: "short",
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe("verifyEmailOtpSchema", () => {

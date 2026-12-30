@@ -83,6 +83,35 @@ model PrivacyConsent {
   @@map("privacy_consents")
 }
 
+/// Invite-only beta signup codes (decision 097). Stores only the SHA-256 hex
+/// digest of a 10-char Crockford Base32 code; plain code is printed once by
+/// scripts/create-beta-invite.ts.
+model BetaInvite {
+  id        String   @id @default(uuid()) @db.Uuid
+  codeHash  String   @unique @map("code_hash")
+  label     String?
+  maxUses   Int      @default(1) @map("max_uses")
+  usesCount Int      @default(0) @map("uses_count")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("beta_invites")
+}
+
+/// Fixed-window atomic rate-limit counters in Postgres (decision 098).
+/// Stores only a domain-separated HMAC-SHA256 digest of the email, user id or
+/// client IP — never plaintext PII.
+model RateLimitBucket {
+  keyHash     String   @id @map("key_hash")
+  attempts    Int      @default(1)
+  windowStart DateTime @map("window_start") @db.Timestamptz(3)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("rate_limit_buckets")
+}
+
 // ─── Baby ────────────────────────────────────────────────────────────────────
 
 enum BabySex {

@@ -64,9 +64,11 @@ export function CodeStep({ email, onChangeEmail }: CodeStepProps): ReactNode {
       noValidate
     >
       <p className="text-muted-foreground">
-        Te lo hemos enviado a{" "}
+        Si ya tienes cuenta o has escrito un código de invitación válido, te
+        hemos enviado un código de {OTP_LENGTH} dígitos a{" "}
         <span className="font-medium text-foreground">{email}</span>. Puede
-        tardar un minuto en llegar.
+        tardar un minuto. Si es tu primera vez en Nidly y no pusiste código,
+        vuelve atrás y añádelo.
       </p>
       <Controller
         name="token"

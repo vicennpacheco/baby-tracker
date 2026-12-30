@@ -83,6 +83,27 @@ export async function createPrivacyConsent(
   return { consentId: id };
 }
 
+export async function createBetaInvite(input: {
+  code: string;
+  maxUses?: number;
+  usesCount?: number;
+  expiresAt?: Date;
+  label?: string;
+}): Promise<{ betaInviteId: string }> {
+  const { id } = await db.betaInvite.create({
+    data: {
+      codeHash: hashInviteCode(input.code),
+      maxUses: input.maxUses ?? 1,
+      usesCount: input.usesCount ?? 0,
+      expiresAt:
+        input.expiresAt ?? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      label: input.label,
+    },
+    select: { id: true },
+  });
+  return { betaInviteId: id };
+}
+
 /** Stores the invite the way the app does: only the hash of `code`. */
 export async function createInvite(
   householdId: string,

@@ -53,7 +53,7 @@ export function InviteCodeDisplay({
       appUrl: window.location.origin,
     });
     try {
-      await navigator.share({ title: "Métricas Bebé", text });
+      await navigator.share({ title: "Nidly", text });
     } catch (error) {
       // Closing the share sheet is a choice, not a failure.
       if (error instanceof DOMException && error.name === "AbortError") return;

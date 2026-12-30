@@ -260,6 +260,7 @@ cp .env.example .env          # Hoy: datos del proyecto Supabase; desde K0: los 
 | `DATABASE_CA_CERT` | Database → Settings → SSL configuration (PEM) | Verificación TLS; obligatorio en producción |
 | `PRIVACY_CONTACT_EMAIL` | — (obligatorio en producción) | Correo de contacto mostrado en `/privacy` y `/delete-account` |
 | `SUPABASE_SECRET_KEY` | Project Settings → API Keys (solo servidor, opcional) | Eliminación de cuenta en Supabase Auth |
+| `RATE_LIMIT_HMAC_SECRET` | Secreto aleatorio ≥ 32 caracteres (solo servidor, obligatorio en producción) | Hash HMAC-SHA256 de correos, usuarios e IPs para el límite de intentos en Postgres |
 
 | Script | Uso |
 |---|---|

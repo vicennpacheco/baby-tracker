@@ -16,11 +16,13 @@ import { db } from "@/lib/db";
 import { parseDateOnly } from "@/lib/dates";
 import { requireMember } from "@/test/session-double";
 import {
+  createBetaInvite,
   createDiaperChange,
   createFamily,
   createFeeding,
   createGrowthMeasurement,
   createHealthRecord,
+  createHousehold as createHouseholdRow,
   createInvite,
   createMember,
   createPrivacyConsent,
@@ -29,6 +31,11 @@ import {
 import { session } from "@/test/session-double";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/headers", () => ({
+  headers: vi.fn(
+    async () => new Headers({ "x-vercel-forwarded-for": "203.0.113.10" }),
+  ),
+}));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((path: string) => {
     throw new Error(`REDIRECT:${path}`);
@@ -42,10 +49,13 @@ const BIRTH_DATE = new Date(Date.now() - 30 * DAY_MS)
   .toISOString()
   .slice(0, 10);
 
-function validInput(): Record<string, unknown> {
+const BETA_CODE = "BETA123456";
+
+function validInput(inviteCode: string = BETA_CODE): Record<string, unknown> {
   return {
     householdId: randomUUID(),
     babyId: randomUUID(),
+    inviteCode,
     displayName: "Ana",
     babyName: "Lucía",
     babyBirthDate: BIRTH_DATE,
@@ -59,16 +69,78 @@ async function consentedUser(): Promise<string> {
 }
 
 describe("createHousehold", () => {
-  it("refuses to create a household without recorded privacy consent", async () => {
-    session.userId = randomUUID();
-    const result = await createHousehold(validInput());
-    expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+  it("refuses an authenticated user without a beta code", async () => {
+    session.userId = await consentedUser();
+    const { inviteCode: _omitted, ...withoutCode } = validInput();
+    void _omitted;
+
+    expect(await createHousehold(withoutCode)).toMatchObject({
+      ok: false,
+      error: {
+        code: "VALIDATION",
+        fieldErrors: { inviteCode: expect.any(Array) },
+      },
+    });
+    expect(await createHousehold(validInput("ZZZZZ-ZZZZZ"))).toMatchObject({
+      ok: false,
+      error: {
+        code: "VALIDATION",
+        fieldErrors: { inviteCode: expect.any(Array) },
+      },
+    });
     expect(await db.household.count()).toBe(0);
   });
 
-  it("creates the household, its OWNER and the baby, then goes home", async () => {
+  it("refuses a family invite code and leaves it unused for joinHousehold", async () => {
+    const family = await createFamily();
+    await createInvite(family.householdId, {
+      code: "FAM1LY9999",
+      createdById: family.userId,
+    });
     session.userId = await consentedUser();
-    await expect(createHousehold(validInput())).rejects.toThrow("REDIRECT:/");
+
+    const result = await createHousehold(validInput("FAM1L-Y9999"));
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "VALIDATION",
+        fieldErrors: { inviteCode: expect.any(Array) },
+      },
+    });
+    expect(await db.household.count()).toBe(1);
+    expect(
+      await db.householdInvite.findFirst({
+        where: { householdId: family.householdId },
+      }),
+    ).toMatchObject({ usedAt: null, usedById: null });
+  });
+
+  it("refuses to create a household without recorded privacy consent and keeps the beta code unspent", async () => {
+    const { betaInviteId } = await createBetaInvite({
+      code: BETA_CODE,
+      maxUses: 1,
+    });
+    session.userId = randomUUID();
+
+    const result = await createHousehold(validInput());
+
+    expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+    expect(await db.household.count()).toBe(0);
+    expect(
+      await db.betaInvite.findUniqueOrThrow({ where: { id: betaInviteId } }),
+    ).toMatchObject({ usesCount: 0 });
+  });
+
+  it("creates the household, its OWNER and the baby, consumes one beta use, and goes home", async () => {
+    const { betaInviteId } = await createBetaInvite({
+      code: BETA_CODE,
+      maxUses: 1,
+    });
+    session.userId = await consentedUser();
+    await expect(createHousehold(validInput("beta1-23456"))).rejects.toThrow(
+      "REDIRECT:/",
+    );
 
     const member = await db.householdMember.findUniqueOrThrow({
       where: { userId: session.userId },
@@ -79,17 +151,60 @@ describe("createHousehold", () => {
     expect(member.household.babies[0]?.birthDate).toEqual(
       parseDateOnly(BIRTH_DATE, "Europe/Madrid"),
     );
+    expect(
+      await db.betaInvite.findUniqueOrThrow({ where: { id: betaInviteId } }),
+    ).toMatchObject({ usesCount: 1 });
   });
 
-  it("is idempotent on a repeated submit with the same ids", async () => {
+  it("lets only one of two different users win a single-use beta code", async () => {
+    const { betaInviteId } = await createBetaInvite({
+      code: BETA_CODE,
+      maxUses: 1,
+    });
+    const firstUser = await consentedUser();
+    const secondUser = await consentedUser();
+
+    const attempt = (userId: string): Promise<string> => {
+      session.userId = userId;
+      return outcomeOf(createHousehold(validInput()));
+    };
+    const outcomes = await Promise.all([
+      attempt(firstUser),
+      attempt(secondUser),
+    ]);
+
+    expect(outcomes.filter((outcome) => outcome === "REDIRECT:/")).toHaveLength(
+      1,
+    );
+    expect(
+      outcomes.filter((outcome) => outcome.includes('"VALIDATION"')),
+    ).toHaveLength(1);
+    expect(await db.household.count()).toBe(1);
+    expect(
+      await db.betaInvite.findUniqueOrThrow({ where: { id: betaInviteId } }),
+    ).toMatchObject({ usesCount: 1 });
+  });
+
+  it("is idempotent on a repeated submit with the same ids and spends only one beta use", async () => {
+    const { betaInviteId } = await createBetaInvite({
+      code: BETA_CODE,
+      maxUses: 2,
+    });
     session.userId = await consentedUser();
     const input = validInput();
     await expect(createHousehold(input)).rejects.toThrow("REDIRECT:/");
     await expect(createHousehold(input)).rejects.toThrow("REDIRECT:/");
     expect(await db.household.count()).toBe(1);
+    expect(
+      await db.betaInvite.findUniqueOrThrow({ where: { id: betaInviteId } }),
+    ).toMatchObject({ usesCount: 1 });
   });
 
-  it("creates a single household on a simultaneous double tap", async () => {
+  it("creates a single household and spends only one beta use on a simultaneous double tap", async () => {
+    const { betaInviteId } = await createBetaInvite({
+      code: BETA_CODE,
+      maxUses: 2,
+    });
     session.userId = await consentedUser();
     const input = validInput();
     const outcomes = await Promise.allSettled([
@@ -106,9 +221,35 @@ describe("createHousehold", () => {
     ).toEqual(["REDIRECT:/", "REDIRECT:/"]);
     expect(await db.household.count()).toBe(1);
     expect(await db.baby.count()).toBe(1);
+    expect(
+      await db.betaInvite.findUniqueOrThrow({ where: { id: betaInviteId } }),
+    ).toMatchObject({ usesCount: 1 });
+  });
+
+  it("rolls back the beta invite use when household creation fails", async () => {
+    const { betaInviteId } = await createBetaInvite({
+      code: BETA_CODE,
+      maxUses: 1,
+    });
+    const { householdId: takenHouseholdId } = await createHouseholdRow();
+    session.userId = await consentedUser();
+
+    const result = await createHousehold({
+      ...validInput(),
+      householdId: takenHouseholdId,
+    });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+    expect(
+      await db.betaInvite.findUniqueOrThrow({ where: { id: betaInviteId } }),
+    ).toMatchObject({ usesCount: 0 });
   });
 
   it("returns field errors and writes nothing on invalid input", async () => {
+    const { betaInviteId } = await createBetaInvite({
+      code: BETA_CODE,
+      maxUses: 1,
+    });
     session.userId = await consentedUser();
     const result = await createHousehold({ ...validInput(), babyName: " " });
     expect(result).toMatchObject({
@@ -119,14 +260,39 @@ describe("createHousehold", () => {
       },
     });
     expect(await db.household.count()).toBe(0);
+    expect(
+      await db.betaInvite.findUniqueOrThrow({ where: { id: betaInviteId } }),
+    ).toMatchObject({ usesCount: 0 });
   });
 
-  it("does not create a second household for a user who already has one", async () => {
+  it("does not create a second household or spend a beta use for a user who already has one", async () => {
+    const { betaInviteId } = await createBetaInvite({
+      code: BETA_CODE,
+      maxUses: 1,
+    });
     const family = await createFamily();
     await createPrivacyConsent(family.userId);
     session.userId = family.userId;
     await expect(createHousehold(validInput())).rejects.toThrow("REDIRECT:/");
     expect(await db.household.count()).toBe(1);
+    expect(
+      await db.betaInvite.findUniqueOrThrow({ where: { id: betaInviteId } }),
+    ).toMatchObject({ usesCount: 0 });
+  });
+
+  it("rate-limits repeated createHousehold attempts for the same user in Postgres", async () => {
+    session.userId = await consentedUser();
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const result = await createHousehold(validInput("ZZZZZ-ZZZZZ"));
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "VALIDATION" },
+      });
+    }
+
+    const blocked = await createHousehold(validInput("ZZZZZ-ZZZZZ"));
+    expect(blocked).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
   });
 });
 
@@ -324,6 +490,28 @@ describe("joinHousehold", () => {
         where: { householdId: family.householdId },
       }),
     ).toMatchObject({ usedAt: null });
+  });
+
+  it("rate-limits repeated join attempts for the same account in Postgres", async () => {
+    const userId = await consentedUser();
+    session.userId = userId;
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const result = await joinHousehold({
+        displayName: "Eva",
+        code: "ZZZZZ-ZZZZZ",
+      });
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "VALIDATION" },
+      });
+    }
+
+    const blocked = await joinHousehold({
+      displayName: "Eva",
+      code: "ZZZZZ-ZZZZZ",
+    });
+    expect(blocked).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
   });
 });
 

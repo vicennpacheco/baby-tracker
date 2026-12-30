@@ -17,7 +17,7 @@ export default function JoinPage(): ReactNode {
     <>
       <PageHeader
         title="Prepara tu familia"
-        description="Los dos veréis y registraréis lo mismo, cada uno en su móvil."
+        description="Elige si vas a crear una familia nueva con tu código beta o a unirte con el código de tu pareja."
       />
       <Suspense fallback={<JoinPageSkeleton />}>
         <JoinPageActions />

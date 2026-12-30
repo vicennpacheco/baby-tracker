@@ -279,6 +279,7 @@ cp .env.example .env          # Today: the Supabase project's values; from K0 on
 | `DATABASE_CA_CERT` | Database → Settings → SSL configuration (PEM) | Full TLS verification; required in production |
 | `PRIVACY_CONTACT_EMAIL` | — (required in production) | Privacy contact email shown on `/privacy` and `/delete-account` |
 | `SUPABASE_SECRET_KEY` | Project Settings → API Keys (server only, optional) | Self-service account deletion in Supabase Auth |
+| `RATE_LIMIT_HMAC_SECRET` | Generated 32+ char secret (server only, required in production) | HMAC-SHA256 hashing of emails, user ids and IPs for Postgres rate limiting |
 
 | Script | Purpose |
 |---|---|

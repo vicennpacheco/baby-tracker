@@ -6,20 +6,26 @@ import {
   verifyEmailOtp,
 } from "@/features/auth/actions";
 
-// Supabase Auth is a network service: its answers are doubled here, with
-// the error shapes the actions branch on (code and HTTP status).
+// Supabase Auth, IP headers, signup gate and rate-limit store are doubled here;
+// the real Postgres concurrency and isolation live in *.int.test.ts.
 const {
   signInWithOtp,
   verifyOtp,
   signOutOfSupabase,
   getCookies,
   deleteCookie,
+  getClientIp,
+  checkRateLimits,
+  validateSignupInvite,
 } = vi.hoisted(() => ({
   signInWithOtp: vi.fn(),
   verifyOtp: vi.fn(),
   signOutOfSupabase: vi.fn(),
   getCookies: vi.fn<() => { name: string; value: string }[]>(() => []),
   deleteCookie: vi.fn(),
+  getClientIp: vi.fn(),
+  checkRateLimits: vi.fn(),
+  validateSignupInvite: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -33,6 +39,18 @@ vi.mock("next/headers", () => ({
     delete: deleteCookie,
   }),
 }));
+// The real rate-limit module is imported below for its rules: keep it away from
+// the database and from environment variables only some machines have.
+vi.mock("@/lib/db", () => ({ db: {} }));
+vi.mock("@/lib/env", () => ({ env: {} }));
+vi.mock("@/lib/client-ip", () => ({ getClientIp }));
+vi.mock("@/lib/rate-limit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
+  return { ...actual, checkRateLimits };
+});
+vi.mock("@/features/auth/signup-gate", () => ({
+  validateSignupInvite,
+}));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((path: string) => {
     throw new Error(`REDIRECT:${path}`);
@@ -41,6 +59,7 @@ vi.mock("next/navigation", () => ({
 
 const EMAIL = "ana@example.com";
 const CODE = "12345678";
+const INVITE_CODE = "ABCDE-FGHJK";
 
 function authError(code: string, status: number): Record<string, unknown> {
   return { name: "AuthApiError", message: "Supabase says no", code, status };
@@ -49,7 +68,10 @@ function authError(code: string, status: number): Record<string, unknown> {
 let consoleError: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  vi.clearAllMocks();
   consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  getClientIp.mockResolvedValue("198.51.100.10");
+  checkRateLimits.mockResolvedValue({ status: "allowed" });
 });
 
 afterEach(() => {
@@ -60,7 +82,7 @@ afterEach(() => {
 });
 
 describe("requestEmailOtp", () => {
-  it("sends the code to the normalized email, creating the user if new", async () => {
+  it("sends the code to an existing account without creating a new user when no invite code is given", async () => {
     signInWithOtp.mockResolvedValue({ error: null });
 
     await expect(
@@ -71,8 +93,85 @@ describe("requestEmailOtp", () => {
     });
     expect(signInWithOtp).toHaveBeenCalledWith({
       email: EMAIL,
+      options: { shouldCreateUser: false },
+    });
+    expect(validateSignupInvite).not.toHaveBeenCalled();
+  });
+
+  it("answers ok() identically when Supabase rejects an unknown email (no account enumeration)", async () => {
+    signInWithOtp.mockResolvedValue({
+      error: authError("otp_disabled", 422),
+    });
+
+    await expect(requestEmailOtp({ email: EMAIL })).resolves.toEqual({
+      ok: true,
+      data: undefined,
+    });
+  });
+
+  it("validates a beta invite code without consuming it and allows account creation", async () => {
+    validateSignupInvite.mockResolvedValue("beta");
+    signInWithOtp.mockResolvedValue({ error: null });
+
+    await expect(
+      requestEmailOtp({ email: EMAIL, inviteCode: INVITE_CODE }),
+    ).resolves.toEqual({ ok: true, data: undefined });
+    expect(validateSignupInvite).toHaveBeenCalledWith("ABCDEFGHJK");
+    expect(signInWithOtp).toHaveBeenCalledWith({
+      email: EMAIL,
       options: { shouldCreateUser: true },
     });
+  });
+
+  it("validates a family invite code for the second parent", async () => {
+    validateSignupInvite.mockResolvedValue("household");
+    signInWithOtp.mockResolvedValue({ error: null });
+
+    await expect(
+      requestEmailOtp({ email: EMAIL, inviteCode: INVITE_CODE }),
+    ).resolves.toEqual({ ok: true, data: undefined });
+    expect(signInWithOtp).toHaveBeenCalledWith({
+      email: EMAIL,
+      options: { shouldCreateUser: true },
+    });
+  });
+
+  it("rejects an unknown, expired or exhausted invite code without touching Auth", async () => {
+    validateSignupInvite.mockResolvedValue(null);
+
+    await expect(
+      requestEmailOtp({ email: EMAIL, inviteCode: INVITE_CODE }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: {
+        code: "VALIDATION",
+        fieldErrors: { inviteCode: [expect.any(String)] },
+      },
+    });
+    expect(signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it("blocks when Postgres rate limit is exceeded without calling Supabase", async () => {
+    checkRateLimits.mockResolvedValueOnce({
+      status: "limited",
+      retryAfterMs: 60_000,
+    });
+
+    await expect(requestEmailOtp({ email: EMAIL })).resolves.toMatchObject({
+      ok: false,
+      error: { code: "CONFLICT" },
+    });
+    expect(signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the rate-limit store errors without calling Supabase", async () => {
+    checkRateLimits.mockResolvedValueOnce({ status: "error" });
+
+    await expect(requestEmailOtp({ email: EMAIL })).resolves.toMatchObject({
+      ok: false,
+      error: { code: "UNEXPECTED" },
+    });
+    expect(signInWithOtp).not.toHaveBeenCalled();
   });
 
   it("rejects a malformed email without calling Supabase", async () => {
@@ -127,6 +226,33 @@ describe("verifyEmailOtp", () => {
       token: CODE,
       type: "email",
     });
+  });
+
+  it("blocks when Postgres rate limit is exceeded without calling Supabase", async () => {
+    checkRateLimits.mockResolvedValueOnce({
+      status: "limited",
+      retryAfterMs: 60_000,
+    });
+
+    await expect(
+      verifyEmailOtp({ email: EMAIL, token: CODE }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: "CONFLICT" },
+    });
+    expect(verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the rate-limit store errors without calling Supabase", async () => {
+    checkRateLimits.mockResolvedValueOnce({ status: "error" });
+
+    await expect(
+      verifyEmailOtp({ email: EMAIL, token: CODE }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: "UNEXPECTED" },
+    });
+    expect(verifyOtp).not.toHaveBeenCalled();
   });
 
   it("marks a wrong or expired code on the code field", async () => {

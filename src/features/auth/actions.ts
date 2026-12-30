@@ -8,13 +8,17 @@ import {
   requestEmailOtpSchema,
   verifyEmailOtpSchema,
 } from "@/features/auth/schemas";
+import { validateSignupInvite } from "@/features/auth/signup-gate";
 import {
   actionError,
   type ActionResult,
   handleActionError,
   ok,
+  UNEXPECTED_MESSAGE,
   validationError,
 } from "@/lib/action-result";
+import { getClientIp } from "@/lib/client-ip";
+import { checkRateLimits, RATE_LIMIT_RULES } from "@/lib/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 // Supabase Auth error codes we expect during the OTP flow.
@@ -23,26 +27,84 @@ const RATE_LIMIT_CODES = new Set([
   "over_request_rate_limit",
 ]);
 const INVALID_OTP_CODES = new Set(["otp_expired", "invalid_credentials"]);
+const SIGNUP_DISABLED_CODES = new Set(["otp_disabled", "signup_disabled"]);
+
+const COOLDOWN_MESSAGE =
+  "Ya te enviamos un código hace poco. Espera un minuto y pide otro.";
+const TOO_MANY_ATTEMPTS_MESSAGE =
+  "Demasiados intentos. Espera unos minutos y vuelve a probar.";
+const INVALID_INVITE_MESSAGE =
+  "Ese código de invitación no vale o ha caducado.";
 
 function isRateLimited(error: AuthError): boolean {
   return error.status === 429 || RATE_LIMIT_CODES.has(error.code ?? "");
+}
+
+function isSignupDisabled(error: AuthError): boolean {
+  return SIGNUP_DISABLED_CODES.has(error.code ?? "");
 }
 
 export async function requestEmailOtp(input: unknown): Promise<ActionResult> {
   const parsed = requestEmailOtpSchema.safeParse(input);
   if (!parsed.success) return validationError(parsed.error);
 
+  const { email, inviteCode } = parsed.data;
+  const clientIp = await getClientIp();
+
+  // Check IP before email so one abusive IP cannot exhaust someone else's
+  // email quota (decision 098). Fail closed if the counter errors.
+  const windowLimit = await checkRateLimits([
+    { rule: RATE_LIMIT_RULES.otpRequestIp, value: clientIp },
+    { rule: RATE_LIMIT_RULES.otpRequestEmail, value: email },
+  ]);
+  if (windowLimit.status === "limited") {
+    return actionError("CONFLICT", TOO_MANY_ATTEMPTS_MESSAGE);
+  }
+  if (windowLimit.status === "error") {
+    return actionError("UNEXPECTED", UNEXPECTED_MESSAGE);
+  }
+
   try {
+    let hasValidInvite = false;
+    if (inviteCode) {
+      // Validated read-only before touching Auth so invalid codes never reveal
+      // whether the email already has an account, and resending OTPs never
+      // burns a beta invite use. Atomic consumption lives in createHousehold
+      // and joinHousehold (decision 097).
+      const inviteKind = await validateSignupInvite(inviteCode);
+      if (!inviteKind) {
+        return actionError("VALIDATION", INVALID_INVITE_MESSAGE, {
+          inviteCode: [INVALID_INVITE_MESSAGE],
+        });
+      }
+      hasValidInvite = true;
+    }
+
+    // 60 s per-email cooldown applied identically for existing and unknown
+    // emails so Supabase's own cooldown cannot be used as an oracle.
+    const cooldown = await checkRateLimits([
+      { rule: RATE_LIMIT_RULES.otpRequestEmailCooldown, value: email },
+    ]);
+    if (cooldown.status === "limited") {
+      return actionError("CONFLICT", COOLDOWN_MESSAGE);
+    }
+    if (cooldown.status === "error") {
+      return actionError("UNEXPECTED", UNEXPECTED_MESSAGE);
+    }
+
     const supabase = await createSupabaseServerClient();
     const { error } = await supabase.auth.signInWithOtp({
-      email: parsed.data.email,
-      options: { shouldCreateUser: true },
+      email,
+      options: { shouldCreateUser: hasValidInvite },
     });
+
+    if (error && !hasValidInvite && isSignupDisabled(error)) {
+      // Same response as when a code is sent: never reveal whether an email
+      // already has an account (decision 097).
+      return ok();
+    }
     if (error && isRateLimited(error)) {
-      return actionError(
-        "CONFLICT",
-        "Ya te enviamos un código hace poco. Espera un minuto y pide otro.",
-      );
+      return actionError("CONFLICT", COOLDOWN_MESSAGE);
     }
     if (error) return handleActionError("requestEmailOtp", error);
     return ok();
@@ -54,6 +116,18 @@ export async function requestEmailOtp(input: unknown): Promise<ActionResult> {
 export async function verifyEmailOtp(input: unknown): Promise<ActionResult> {
   const parsed = verifyEmailOtpSchema.safeParse(input);
   if (!parsed.success) return validationError(parsed.error);
+
+  const clientIp = await getClientIp();
+  const limit = await checkRateLimits([
+    { rule: RATE_LIMIT_RULES.otpVerifyIp, value: clientIp },
+    { rule: RATE_LIMIT_RULES.otpVerifyEmail, value: parsed.data.email },
+  ]);
+  if (limit.status === "limited") {
+    return actionError("CONFLICT", TOO_MANY_ATTEMPTS_MESSAGE);
+  }
+  if (limit.status === "error") {
+    return actionError("UNEXPECTED", UNEXPECTED_MESSAGE);
+  }
 
   try {
     const supabase = await createSupabaseServerClient();
