@@ -31,6 +31,11 @@ const { createSupabaseAdminClient, deleteUser, signOutLocal } = vi.hoisted(
 );
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/headers", () => ({
+  headers: vi.fn(
+    async () => new Headers({ "x-vercel-forwarded-for": "203.0.113.11" }),
+  ),
+}));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((path: string) => {
     throw new Error(`REDIRECT:${path}`);

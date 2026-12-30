@@ -51,11 +51,31 @@ const serverEnvSchema = z
         })
         .optional(),
     ),
+    // Server-only HMAC-SHA256 secret for hashing rate-limit identifiers in
+    // Postgres (decision 098). Required in production; outside production an
+    // ephemeral per-process key is generated at runtime.
+    RATE_LIMIT_HMAC_SECRET: z.preprocess(
+      (value) =>
+        typeof value === "string" && value.trim() === "" ? undefined : value,
+      z
+        .string()
+        .min(32, {
+          error: "RATE_LIMIT_HMAC_SECRET must be at least 32 characters long",
+        })
+        .optional(),
+    ),
   })
   .refine((vars) => vars.VERCEL_ENV !== "production" || vars.DATABASE_CA_CERT, {
     error: "DATABASE_CA_CERT is required in the production deployment",
     path: ["DATABASE_CA_CERT"],
-  });
+  })
+  .refine(
+    (vars) => vars.VERCEL_ENV !== "production" || vars.RATE_LIMIT_HMAC_SECRET,
+    {
+      error: "RATE_LIMIT_HMAC_SECRET is required in the production deployment",
+      path: ["RATE_LIMIT_HMAC_SECRET"],
+    },
+  );
 
 export type Env = z.infer<typeof serverEnvSchema> & typeof publicEnv;
 

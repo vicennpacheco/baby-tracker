@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createHousehold } from "@/features/household/actions";
+import { createHousehold, joinHousehold } from "@/features/household/actions";
 
 // Failure paths the integration suite cannot provoke: the database going
 // away mid-action. Everything the action touches is doubled here.
-const { createMock, getMemberByUserId } = vi.hoisted(() => ({
+const { createMock, getMemberByUserId, checkRateLimits } = vi.hoisted(() => ({
   createMock: vi.fn(),
   getMemberByUserId: vi.fn(),
+  checkRateLimits: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -17,6 +18,13 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/env", () => ({ env: { APP_TIMEZONE: "Europe/Madrid" } }));
 vi.mock("@/lib/db", () => ({ db: { household: { create: createMock } } }));
+vi.mock("@/lib/client-ip", () => ({
+  getClientIp: vi.fn(async () => "203.0.113.10"),
+}));
+vi.mock("@/lib/rate-limit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
+  return { ...actual, checkRateLimits };
+});
 vi.mock("@/features/auth/queries", () => ({ getMemberByUserId }));
 vi.mock("@/features/auth/session", () => ({
   hasCurrentPrivacyConsent: vi.fn(async () => true),
@@ -53,5 +61,21 @@ describe("createHousehold when the database fails", () => {
       ok: false,
       error: { code: "UNEXPECTED" },
     });
+  });
+});
+
+describe("joinHousehold rate limiting", () => {
+  it("blocks when rate-limited and fails closed when the counter errors", async () => {
+    checkRateLimits
+      .mockResolvedValueOnce({ status: "limited", retryAfterMs: 60_000 })
+      .mockResolvedValueOnce({ status: "error" });
+
+    await expect(
+      joinHousehold({ displayName: "Pablo", code: "ABCDE-FGHJK" }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+
+    await expect(
+      joinHousehold({ displayName: "Pablo", code: "ABCDE-FGHJK" }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "UNEXPECTED" } });
   });
 });

@@ -29,6 +29,11 @@ import {
 import { session } from "@/test/session-double";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/headers", () => ({
+  headers: vi.fn(
+    async () => new Headers({ "x-vercel-forwarded-for": "203.0.113.10" }),
+  ),
+}));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((path: string) => {
     throw new Error(`REDIRECT:${path}`);
@@ -324,6 +329,28 @@ describe("joinHousehold", () => {
         where: { householdId: family.householdId },
       }),
     ).toMatchObject({ usedAt: null });
+  });
+
+  it("rate-limits repeated join attempts for the same account in Postgres", async () => {
+    const userId = await consentedUser();
+    session.userId = userId;
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const result = await joinHousehold({
+        displayName: "Eva",
+        code: "ZZZZZ-ZZZZZ",
+      });
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "VALIDATION" },
+      });
+    }
+
+    const blocked = await joinHousehold({
+      displayName: "Eva",
+      code: "ZZZZZ-ZZZZZ",
+    });
+    expect(blocked).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
   });
 });
 

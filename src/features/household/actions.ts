@@ -32,11 +32,14 @@ import {
   NotFoundError,
   ok,
   readPrismaCode,
+  UNEXPECTED_MESSAGE,
   validationError,
 } from "@/lib/action-result";
+import { getClientIp } from "@/lib/client-ip";
 import { parseDateOnly } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
+import { checkRateLimits, RATE_LIMIT_RULES } from "@/lib/rate-limit";
 
 const INVALID_CODE_MESSAGE =
   "Ese código no vale o ha caducado. Pide uno nuevo.";
@@ -169,6 +172,21 @@ export async function joinHousehold(input: unknown): Promise<ActionResult> {
   const userId = await requireUserId();
   const parsed = joinHouseholdSchema.safeParse(input);
   if (!parsed.success) return validationError(parsed.error);
+
+  const clientIp = await getClientIp();
+  const limit = await checkRateLimits([
+    { rule: RATE_LIMIT_RULES.householdJoinIp, value: clientIp },
+    { rule: RATE_LIMIT_RULES.householdJoinUser, value: userId },
+  ]);
+  if (limit.status === "limited") {
+    return actionError(
+      "CONFLICT",
+      "Demasiados intentos. Espera unos minutos y vuelve a probar.",
+    );
+  }
+  if (limit.status === "error") {
+    return actionError("UNEXPECTED", UNEXPECTED_MESSAGE);
+  }
 
   try {
     if (!(await hasCurrentPrivacyConsent(userId))) {
