@@ -1,4 +1,5 @@
 import { assertNever } from "../src/lib/assert-never";
+import { isLoopbackUrl } from "./database-url";
 
 /**
  * The post-migration checks of CLAUDE.md rule 0.2 as a pure function over a
@@ -6,10 +7,26 @@ import { assertNever } from "../src/lib/assert-never";
  * builds the snapshot lives in verify-db.ts.
  */
 
+export const EXPECTED_REALTIME_POLICY =
+  "Household members receive their changes";
+
 export type AppliedMigration = {
   name: string;
   finished: boolean;
   rolledBack: boolean;
+};
+
+export type TablePolicy = {
+  table: string;
+  name: string;
+  cmd: string;
+  roles: string[];
+};
+
+export type RealtimePolicy = {
+  name: string;
+  cmd: string;
+  roles: string[];
 };
 
 export type DatabaseSnapshot = {
@@ -17,14 +34,22 @@ export type DatabaseSnapshot = {
   migrationFolders: string[];
   /** Rows of public._prisma_migrations. */
   appliedMigrations: AppliedMigration[];
+  /** App tables in `public` (excluding _prisma_migrations). */
+  publicTables: string[];
   /** Tables of `public` with RLS disabled. */
   tablesWithoutRls: string[];
+  /** Rows of pg_policies for `public`. */
+  publicPolicies: TablePolicy[];
   /** Household tables missing the broadcast_household_change trigger. */
   recordTablesWithoutBroadcast: string[];
   /** Tables of `public` in the supabase_realtime publication (decision 066). */
   publishedAppTables: string[];
   /** False on plain PostgreSQL (CI), where Supabase Realtime does not exist. */
   realtimeAvailable: boolean;
+  /** Whether RLS is enabled on realtime.messages. */
+  realtimeMessagesRls: boolean;
+  /** Rows of pg_policies for realtime.messages. */
+  realtimePolicies: RealtimePolicy[];
   /**
    * realtime.send silently drops messages without today's partition, which
    * Realtime creates when the day's first client connects (decision 066).
@@ -40,6 +65,30 @@ export type CheckResult = {
   status: "pass" | "warn" | "fail" | "skipped";
   detail?: string;
 };
+
+export type VerifySslConfig =
+  { ca: string; rejectUnauthorized: true } | { rejectUnauthorized: false };
+
+/**
+ * TLS verification for `verify-db`: remote hosts must verify the certificate
+ * chain with DATABASE_CA_CERT; only loopback hosts (CI's ephemeral Postgres
+ * with a snakeoil cert) may skip it (decision 093).
+ */
+export function resolveVerifySsl(
+  connectionString: string,
+  caCert: string | undefined,
+): VerifySslConfig {
+  const trimmed = caCert?.trim();
+  if (trimmed) {
+    return { ca: trimmed, rejectUnauthorized: true };
+  }
+  if (isLoopbackUrl(connectionString)) {
+    return { rejectUnauthorized: false };
+  }
+  throw new Error(
+    "DATABASE_CA_CERT is required to verify a remote database connection.",
+  );
+}
 
 function listOrPass(
   name: string,
@@ -68,6 +117,84 @@ function checkMigrations(snapshot: DatabaseSnapshot): CheckResult {
   return problems.length === 0
     ? { name: "migrations", status: "pass" }
     : { name: "migrations", status: "fail", detail: problems.join("; ") };
+}
+
+const DISALLOWED_PUBLIC_ROLES = new Set(["anon", "public"]);
+
+function checkPublicPolicies(snapshot: DatabaseSnapshot): CheckResult {
+  const name = "public-policies";
+  const tablesWithPolicies = new Set(
+    snapshot.publicPolicies.map((policy) => policy.table),
+  );
+  const missingTables = snapshot.publicTables.filter(
+    (table) => !tablesWithPolicies.has(table),
+  );
+  const problems: string[] = [];
+
+  if (missingTables.length > 0) {
+    problems.push(`no policies on: ${missingTables.join(", ")}`);
+  }
+
+  for (const policy of snapshot.publicPolicies) {
+    const disallowed = policy.roles.filter((role) =>
+      DISALLOWED_PUBLIC_ROLES.has(role),
+    );
+    if (disallowed.length > 0) {
+      problems.push(
+        `${policy.table} "${policy.name}" grants ${policy.cmd} to ${disallowed.join(", ")}`,
+      );
+    }
+    // authenticated keeps SELECT only, even in K2 (decisions 014, 029 and 078).
+    if (policy.roles.includes("authenticated") && policy.cmd !== "SELECT") {
+      problems.push(
+        `${policy.table} "${policy.name}" grants ${policy.cmd} to authenticated`,
+      );
+    }
+  }
+
+  return problems.length === 0
+    ? { name, status: "pass" }
+    : { name, status: "fail", detail: problems.join("; ") };
+}
+
+function checkRealtimePolicies(snapshot: DatabaseSnapshot): CheckResult {
+  const name = "realtime-policies";
+  const problems: string[] = [];
+
+  if (!snapshot.realtimeMessagesRls) {
+    problems.push("RLS disabled on realtime.messages");
+  }
+
+  const hasHouseholdSelect = snapshot.realtimePolicies.some(
+    (policy) =>
+      policy.name === EXPECTED_REALTIME_POLICY &&
+      policy.cmd === "SELECT" &&
+      policy.roles.includes("authenticated"),
+  );
+  if (!hasHouseholdSelect) {
+    problems.push(
+      `missing SELECT policy "${EXPECTED_REALTIME_POLICY}" for authenticated`,
+    );
+  }
+
+  for (const policy of snapshot.realtimePolicies) {
+    const disallowed = policy.roles.filter((role) =>
+      DISALLOWED_PUBLIC_ROLES.has(role),
+    );
+    if (disallowed.length > 0) {
+      problems.push(
+        `"${policy.name}" grants ${policy.cmd} to ${disallowed.join(", ")}`,
+      );
+    }
+    // Clients only listen on Broadcast channels; never allow writes (decision 066).
+    if (policy.cmd !== "SELECT" && policy.roles.includes("authenticated")) {
+      problems.push(`"${policy.name}" grants ${policy.cmd} to authenticated`);
+    }
+  }
+
+  return problems.length === 0
+    ? { name, status: "pass" }
+    : { name, status: "fail", detail: problems.join("; ") };
 }
 
 function checkPartitions(
@@ -105,6 +232,7 @@ export function checkDatabase(snapshot: DatabaseSnapshot): CheckResult[] {
   return [
     checkMigrations(snapshot),
     listOrPass("rls", snapshot.tablesWithoutRls, "RLS disabled on"),
+    checkPublicPolicies(snapshot),
     listOrPass(
       "broadcast-triggers",
       snapshot.recordTablesWithoutBroadcast,
@@ -117,6 +245,9 @@ export function checkDatabase(snapshot: DatabaseSnapshot): CheckResult[] {
           "published to supabase_realtime",
         )
       : skippedRealtime("realtime-publication"),
+    snapshot.realtimeAvailable
+      ? checkRealtimePolicies(snapshot)
+      : skippedRealtime("realtime-policies"),
     snapshot.realtimeAvailable
       ? checkPartitions(snapshot.realtimePartition)
       : skippedRealtime("realtime-partitions"),
