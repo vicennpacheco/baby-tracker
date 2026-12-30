@@ -123,8 +123,9 @@ const DISALLOWED_PUBLIC_ROLES = new Set(["anon", "public"]);
 
 /**
  * Tables only the server role reads and writes: RLS enabled and no policies at
- * all, so the browser can never reach them (decisions 095, 097 and 098). Listed by name, so
- * a new table without policies still fails until someone decides it here.
+ * all, so the browser can never reach them (decisions 095, 097 and 098). Listed
+ * by name, so a new table without policies still fails until someone decides it
+ * here.
  */
 const SERVER_ONLY_TABLES = new Set([
   "privacy_consents",

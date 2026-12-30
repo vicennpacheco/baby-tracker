@@ -39,6 +39,10 @@ vi.mock("next/headers", () => ({
     delete: deleteCookie,
   }),
 }));
+// The real rate-limit module is imported below for its rules: keep it away from
+// the database and from environment variables only some machines have.
+vi.mock("@/lib/db", () => ({ db: {} }));
+vi.mock("@/lib/env", () => ({ env: {} }));
 vi.mock("@/lib/client-ip", () => ({ getClientIp }));
 vi.mock("@/lib/rate-limit", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
