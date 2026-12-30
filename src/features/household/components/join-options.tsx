@@ -12,7 +12,7 @@ export function JoinOptions(): ReactNode {
           href="/join/create"
           icon={Users}
           title="Crear una familia"
-          description="Eres el primero en usar la app."
+          description="Eres el primero en usar Nidly. Necesitas tu código beta."
         />
       </li>
       <li>
@@ -20,7 +20,7 @@ export function JoinOptions(): ReactNode {
           href="/join/code"
           icon={KeyRound}
           title="Tengo un código"
-          description="Te lo ha enviado el otro progenitor."
+          description="Únete con el código de familia que te envió el otro progenitor."
         />
       </li>
     </ul>

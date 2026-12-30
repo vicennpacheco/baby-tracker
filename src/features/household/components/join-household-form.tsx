@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useTransition, type ReactNode } from "react";
+import { useEffect, useTransition, type ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 
@@ -15,6 +15,12 @@ import {
 } from "@/features/household/schemas";
 import { callAction } from "@/lib/call-action";
 import { applyFieldErrors } from "@/lib/forms";
+import { formatInviteCode } from "@/lib/invite-code";
+import {
+  clearPendingInviteCode,
+  readPendingInviteCode,
+  savePendingInviteCode,
+} from "@/lib/pending-invite";
 
 const FIELDS = ["code", "displayName"] as const;
 
@@ -25,12 +31,23 @@ export function JoinHouseholdForm(): ReactNode {
     defaultValues: { code: "", displayName: "" },
   });
 
+  useEffect(() => {
+    const pending = readPendingInviteCode();
+    if (pending && !form.getValues("code")) {
+      form.setValue("code", pending);
+    }
+  }, [form]);
+
   function onSubmit(values: JoinHouseholdInput): void {
     startTransition(async () => {
-      // On success the action redirects home, so only failures come back.
+      // Clear before the redirect on success; restore on non-code errors.
+      clearPendingInviteCode();
       const result = await callAction(() => joinHousehold(values));
       if (result.ok) return;
       const { message, fieldErrors } = result.error;
+      if (!fieldErrors?.code) {
+        savePendingInviteCode(formatInviteCode(values.code));
+      }
       if (!applyFieldErrors(form.setError, FIELDS, fieldErrors)) {
         toast.error(message);
       }

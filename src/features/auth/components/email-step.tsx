@@ -20,6 +20,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { callAction } from "@/lib/call-action";
 import { applyFieldErrors } from "@/lib/forms";
+import { formatInviteCode } from "@/lib/invite-code";
+import {
+  clearPendingInviteCode,
+  savePendingInviteCode,
+} from "@/lib/pending-invite";
 
 const FIELDS = ["email", "inviteCode"] as const;
 
@@ -41,13 +46,22 @@ export function EmailStep({
   function onSubmit(values: RequestEmailOtpInput): void {
     startTransition(async () => {
       const result = await callAction(() => requestEmailOtp(values));
+      const rememberCode = (): void => {
+        if (values.inviteCode) {
+          savePendingInviteCode(formatInviteCode(values.inviteCode));
+        } else {
+          clearPendingInviteCode();
+        }
+      };
       if (result.ok) {
+        rememberCode();
         onCodeSent(values.email);
         return;
       }
       const { code, message, fieldErrors } = result.error;
       // Rate limited means a code was sent moments ago: let them type it.
       if (code === "CONFLICT") {
+        rememberCode();
         toast.info(message);
         onCodeSent(values.email);
         return;
@@ -94,8 +108,9 @@ export function EmailStep({
               Código de invitación (solo si es tu primera vez)
             </FieldLabel>
             <FieldDescription>
-              Si ya tienes cuenta en Nidly, déjalo vacío. Si te han invitado,
-              escribe tu código de beta o el de tu familia.
+              Si ya tienes cuenta, déjalo vacío. Si es tu primera vez, escribe
+              tu código beta (para crear una familia) o el código que te envió
+              tu pareja (para unirte).
             </FieldDescription>
             <Input
               {...field}

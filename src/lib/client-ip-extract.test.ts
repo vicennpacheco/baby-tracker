@@ -34,21 +34,84 @@ describe("extractClientIp", () => {
     ).toBe("192.0.2.55");
   });
 
-  it("normalizes IPv6 case and IPv4-mapped IPv6 prefixes", () => {
+  it("groups IPv6 addresses by /64 prefix, including compressed :: forms", () => {
+    const expected = "2001:0db8:0001:0002::/64";
+    expect(
+      extractClientIp(
+        headersOf({ "x-vercel-forwarded-for": "2001:db8:1:2::1" }),
+      ),
+    ).toBe(expected);
+    expect(
+      extractClientIp(
+        headersOf({
+          "x-vercel-forwarded-for": "2001:0DB8:0001:0002:aaaa:bbbb:cccc:dddd",
+        }),
+      ),
+    ).toBe(expected);
+    expect(
+      extractClientIp(
+        headersOf({ "x-vercel-forwarded-for": "[2001:db8:1:2::9999]:443" }),
+      ),
+    ).toBe(expected);
+    expect(
+      extractClientIp(headersOf({ "x-vercel-forwarded-for": "::1" })),
+    ).toBe("0000:0000:0000:0000::/64");
+    expect(extractClientIp(headersOf({ "x-vercel-forwarded-for": "::" }))).toBe(
+      "0000:0000:0000:0000::/64",
+    );
+    expect(
+      extractClientIp(
+        headersOf({ "x-vercel-forwarded-for": "fe80::abcd:1234%eth0" }),
+      ),
+    ).toBe("fe80:0000:0000:0000::/64");
+  });
+
+  it("normalizes IPv4-mapped IPv6 addresses (::ffff:) to plain IPv4", () => {
     expect(
       extractClientIp(
         headersOf({ "x-vercel-forwarded-for": "::FFFF:203.0.113.8" }),
       ),
     ).toBe("203.0.113.8");
     expect(
-      extractClientIp(headersOf({ "x-vercel-forwarded-for": "2001:DB8::1" })),
-    ).toBe("2001:db8::1");
+      extractClientIp(
+        headersOf({ "x-vercel-forwarded-for": "0:0:0:0:0:ffff:203.0.113.8" }),
+      ),
+    ).toBe("203.0.113.8");
+    expect(
+      extractClientIp(
+        headersOf({ "x-vercel-forwarded-for": "::ffff:cb00:7108" }),
+      ),
+    ).toBe("203.0.113.8");
   });
 
-  it("returns 'unknown' when no IP header is present", () => {
-    expect(extractClientIp(headersOf({}))).toBe("unknown");
-    expect(extractClientIp(headersOf({ "x-forwarded-for": "   " }))).toBe(
-      "unknown",
-    );
+  it("handles IPv4 with port and ignores weird or malformed headers without throwing", () => {
+    expect(
+      extractClientIp(headersOf({ "x-forwarded-for": "203.0.113.9:54321" })),
+    ).toBe("203.0.113.9");
+    expect(
+      extractClientIp(
+        headersOf({
+          "x-vercel-forwarded-for": "2001::db8::1",
+          "x-real-ip": "198.51.100.5",
+        }),
+      ),
+    ).toBe("198.51.100.5");
+
+    for (const weird of [
+      "",
+      "   ",
+      ":::",
+      "2001::db8::1",
+      "2001:zzzz::1",
+      "1:2:3:4:5:6:7:8:9",
+      "999.999.999.999",
+      "not-an-ip",
+      "a".repeat(2000),
+      "2001:db8::999.1.1.1",
+    ]) {
+      expect(
+        extractClientIp(headersOf({ "x-vercel-forwarded-for": weird })),
+      ).toBe("unknown");
+    }
   });
 });
