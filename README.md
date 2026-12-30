@@ -4,7 +4,7 @@
 
 > **Mobile-first B2C SaaS** (installable PWA) that lets families log their baby's day in seconds (feedings, diapers, sleep, growth and health) and **share it in real time** with every caregiver, with data protected in the EU.
 >
-> **Status (2026-10-24):** the MVP, **"Métricas Bebé"**, has been in production since 2026-10-10 and is used by a real family on iOS and Android. **Nidly** is its evolution into a multi-tenant SaaS and is **under way**: see [`PLAN_ESCALABILIDAD_NIDLY.md`](./PLAN_ESCALABILIDAD_NIDLY.md) (in Spanish). "Kidoo" was a codename and has been **dropped** because of trademark risk; the final name is **Nidly** (decision 087). The plan was approved on 2026-10-24 and phase **K0** is in progress.
+> **Status (2026-12-30):** **Nidly** (launched as an MVP on 2026-10-10) is in production and used by a real family on iOS and Android. Its evolution into a multi-tenant SaaS is **under way**: see [`PLAN_ESCALABILIDAD_NIDLY.md`](./PLAN_ESCALABILIDAD_NIDLY.md) (in Spanish). "Kidoo" was a codename and has been **dropped** because of trademark risk; the final name is **Nidly** (decisions 087 and 094). The plan was approved on 2026-10-24 and phase **K0** is in progress.
 
 ---
 
@@ -204,7 +204,7 @@ baby-tracker/                    # renamed with the final brand (K9)
 
 ## Roadmap
 
-### MVP "Métricas Bebé" — ✅ done (2026-10-07 → 2026-10-12)
+### MVP (Nidly) — ✅ done (2026-10-07 → 2026-10-12)
 
 | Phase | Scope | Status |
 |---|---|---|

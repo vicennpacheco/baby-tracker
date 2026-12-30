@@ -5,6 +5,8 @@ import { CircleAlert, RotateCw } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { readPrismaCode } from "@/lib/action-result";
+import { sanitizeError } from "@/lib/sentry-privacy";
 
 type ErrorStateProps = {
   /** `error` from error.tsx: reported to error monitoring once. */
@@ -21,7 +23,9 @@ export function ErrorState({ error, retry }: ErrorStateProps): ReactNode {
   useEffect(() => {
     // A server error arrives here with only its digest, and onRequestError
     // already reported it on the server (src/instrumentation.ts).
-    if (error.digest === undefined) captureException(error);
+    if (error.digest === undefined) {
+      captureException(sanitizeError(error, readPrismaCode(error)));
+    }
   }, [error]);
 
   return (

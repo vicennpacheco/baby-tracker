@@ -10,7 +10,7 @@ import { getBabyProfile } from "@/features/household/queries";
 import { formatDateInputValue } from "@/lib/dates";
 import { env } from "@/lib/env";
 
-export const metadata: Metadata = { title: "Datos del bebé · Métricas Bebé" };
+export const metadata: Metadata = { title: "Datos del bebé · Nidly" };
 
 export default function EditBabyPage(): ReactNode {
   return (

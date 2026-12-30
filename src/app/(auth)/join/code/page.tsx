@@ -7,7 +7,7 @@ import { requireNoHousehold } from "@/features/auth/session";
 import { JoinHouseholdForm } from "@/features/household/components/join-household-form";
 
 export const metadata: Metadata = {
-  title: "Únete a tu familia · Métricas Bebé",
+  title: "Únete a tu familia · Nidly",
 };
 
 export default function JoinWithCodePage(): ReactNode {

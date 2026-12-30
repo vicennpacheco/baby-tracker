@@ -11,6 +11,7 @@ import { FirstUseCard } from "@/features/dashboard/components/first-use-card";
 import { LastFeedingCard } from "@/features/dashboard/components/last-feeding-card";
 import { RunningTimers } from "@/features/dashboard/components/running-timers";
 import { getDailySummary, hasAnyRecord } from "@/features/dashboard/queries";
+import { hasLoadedTodayRecords } from "@/features/dashboard/service";
 import {
   describeLastFeeding,
   FEEDING_TYPE_LABELS,
@@ -36,7 +37,7 @@ import {
 } from "@/lib/dates";
 import { env } from "@/lib/env";
 
-export const metadata: Metadata = { title: "Hoy · Métricas Bebé" };
+export const metadata: Metadata = { title: "Hoy · Nidly" };
 
 export default function TodayPage({ searchParams }: PageProps<"/">): ReactNode {
   return (
@@ -64,25 +65,28 @@ async function TodaySection({
   );
   // Past days show the summary only (decision D4); one parallel batch.
   const today = day.isToday;
-  const [
-    summary,
-    members,
-    last,
-    lastBreast,
-    feeding,
-    sleep,
-    growth,
-    hasRecords,
-  ] = await Promise.all([
-    getDailySummary(baby.id, day.range, now),
-    listHouseholdMembers(member.householdId),
-    today ? getLastFeeding(baby.id) : null,
-    today ? getLastBreastFeeding(baby.id) : null,
-    today ? getActiveFeeding(baby.id) : null,
-    today ? getActiveSleepSession(baby.id) : null,
-    today ? getLatestGrowthMeasurement(baby.id) : null,
-    today ? hasAnyRecord(baby.id) : true,
-  ]);
+  const [summary, members, last, lastBreast, feeding, sleep, growth] =
+    await Promise.all([
+      getDailySummary(baby.id, day.range, now),
+      listHouseholdMembers(member.householdId),
+      today ? getLastFeeding(baby.id) : null,
+      today ? getLastBreastFeeding(baby.id) : null,
+      today ? getActiveFeeding(baby.id) : null,
+      today ? getActiveSleepSession(baby.id) : null,
+      today ? getLatestGrowthMeasurement(baby.id) : null,
+    ]);
+  // Skip the 5-table existence check once the loaded data already proves the
+  // baby has records (decision 092).
+  const hasRecords =
+    !today ||
+    hasLoadedTodayRecords({
+      summary,
+      lastFeeding: last,
+      activeFeeding: feeding,
+      activeSleep: sleep,
+      latestGrowth: growth,
+    }) ||
+    (await hasAnyRecord(baby.id));
   const names = authorNamesOf(members);
   const byWhom = (userId: string): string | null =>
     authorLabel(userId, member.userId, names);

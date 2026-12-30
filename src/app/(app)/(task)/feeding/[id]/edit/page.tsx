@@ -22,7 +22,7 @@ import {
 import { env } from "@/lib/env";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Editar toma · Métricas Bebé" };
+export const metadata: Metadata = { title: "Editar toma · Nidly" };
 
 export default function EditFeedingPage({
   params,

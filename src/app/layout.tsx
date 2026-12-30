@@ -21,7 +21,7 @@ const geistMono = Geist_Mono({
 const TOAST_OFFSET = { bottom: "var(--toast-offset-bottom)" };
 
 export const metadata: Metadata = {
-  title: "Métricas Bebé",
+  title: "Nidly",
   description:
     "Registro rápido de tomas, pañales, sueño, crecimiento y salud del bebé.",
   // Installed from Safari's "Añadir a pantalla de inicio", iOS opens it
@@ -29,7 +29,7 @@ export const metadata: Metadata = {
   // its text readable in both themes; the safe areas are already handled.
   appleWebApp: {
     capable: true,
-    title: "Métricas Bebé",
+    title: "Nidly",
     statusBarStyle: "default",
   },
   // Dates and amounts are not phone numbers.

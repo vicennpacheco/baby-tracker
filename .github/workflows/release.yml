@@ -1,7 +1,7 @@
-# Production releases, by hand only (decisions 076 and 088). Vercel no longer
-# deploys main by itself (vercel.json); this workflow does, and only after the
-# same commit's migrations are applied and verified in staging and then, with
-# a reviewer's approval, in production.
+# Production releases, by hand only (decisions 076, 088 and 093). Vercel no
+# longer deploys main by itself (vercel.json); this workflow does, and only
+# after the same commit's migrations are applied and verified in staging and
+# then, with a reviewer's approval, in production.
 #
 # Run it from Actions → Release → "Run workflow" on main.
 # Secrets (set by the user, per GitHub environment, never in the repo):
@@ -33,20 +33,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: staging
-    env:
-      DIRECT_URL: ${{ secrets.DIRECT_URL }}
-      DATABASE_CA_CERT: ${{ secrets.DATABASE_CA_CERT }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - run: npx prisma migrate deploy
-      - run: npm run db:verify
+      - run: npm ci --ignore-scripts
+      - name: Apply staging migrations
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          DATABASE_CA_CERT: ${{ secrets.DATABASE_CA_CERT }}
+        run: npx prisma migrate deploy
+      - name: Verify staging database
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          DATABASE_CA_CERT: ${{ secrets.DATABASE_CA_CERT }}
+        run: npm run db:verify
 
   migrate-production:
     name: Migrate and verify production
@@ -54,20 +59,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
-    env:
-      DIRECT_URL: ${{ secrets.DIRECT_URL }}
-      DATABASE_CA_CERT: ${{ secrets.DATABASE_CA_CERT }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - run: npx prisma migrate deploy
-      - run: npm run db:verify
+      - run: npm ci --ignore-scripts
+      - name: Apply production migrations
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          DATABASE_CA_CERT: ${{ secrets.DATABASE_CA_CERT }}
+        run: npx prisma migrate deploy
+      - name: Verify production database
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          DATABASE_CA_CERT: ${{ secrets.DATABASE_CA_CERT }}
+        run: npm run db:verify
 
   deploy-production:
     name: Deploy the app to production
@@ -75,15 +85,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
-    env:
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
       # Built by Vercel itself with the production variables it already holds:
       # they never reach the runner.
       - name: Deploy
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: npx --yes "$VERCEL_CLI" deploy --prod --yes --token "$VERCEL_TOKEN"

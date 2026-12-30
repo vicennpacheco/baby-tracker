@@ -11,7 +11,7 @@ import { formatDateTimeLocalValue } from "@/lib/dates";
 import { env } from "@/lib/env";
 
 export const metadata: Metadata = {
-  title: "Nueva vacuna o medicamento · Métricas Bebé",
+  title: "Nueva vacuna o medicamento · Nidly",
 };
 
 /** `?kind=` from the history's links; anything else lets the parent pick. */

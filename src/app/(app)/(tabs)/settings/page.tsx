@@ -25,7 +25,7 @@ import {
 import { env } from "@/lib/env";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Ajustes · Métricas Bebé" };
+export const metadata: Metadata = { title: "Ajustes · Nidly" };
 
 export default function SettingsPage(): ReactNode {
   return (
@@ -50,6 +50,9 @@ export default function SettingsPage(): ReactNode {
         <Suspense fallback={<SectionSkeleton rows={1} />}>
           <DangerSection />
         </Suspense>
+        <p className="text-sm text-muted-foreground">
+          Nidly ayuda a apuntar y no sustituye al consejo médico.
+        </p>
       </div>
     </>
   );

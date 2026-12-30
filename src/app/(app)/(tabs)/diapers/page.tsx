@@ -20,7 +20,7 @@ import { dayNavProps, formatDayLabel, resolveDay } from "@/lib/dates";
 import { env } from "@/lib/env";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Pañales · Métricas Bebé" };
+export const metadata: Metadata = { title: "Pañales · Nidly" };
 
 export default function DiapersPage({
   searchParams,

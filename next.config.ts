@@ -1,6 +1,11 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
+import {
+  buildAppSecurityHeaders,
+  buildServiceWorkerHeaders,
+} from "./src/lib/security-headers";
+
 const nextConfig: NextConfig = {
   logging: {
     // `next dev` prints every Server Action call with its arguments: emails,
@@ -9,25 +14,20 @@ const nextConfig: NextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
-  // The service worker (decision 072): never cached, so a fix reaches the
-  // phones on the next visit, and limited to scripts from this origin.
+  // Security headers for every route (decision 090), followed by the stricter
+  // override for the service worker (decision 072) so its own CSP wins.
   headers: async () => [
     {
+      source: "/(.*)",
+      headers: buildAppSecurityHeaders({
+        supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+        isDev: process.env.NODE_ENV === "development",
+        upgradeInsecureRequests: process.env.VERCEL === "1",
+      }),
+    },
+    {
       source: "/sw.js",
-      headers: [
-        {
-          key: "Content-Type",
-          value: "application/javascript; charset=utf-8",
-        },
-        {
-          key: "Cache-Control",
-          value: "no-cache, no-store, must-revalidate",
-        },
-        {
-          key: "Content-Security-Policy",
-          value: "default-src 'self'; script-src 'self'",
-        },
-      ],
+      headers: buildServiceWorkerHeaders(),
     },
   ],
   turbopack: {

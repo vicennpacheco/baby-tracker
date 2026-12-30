@@ -23,7 +23,7 @@ import { dayNavProps, formatDayLabel, resolveDay } from "@/lib/dates";
 import { env } from "@/lib/env";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Sueño · Métricas Bebé" };
+export const metadata: Metadata = { title: "Sueño · Nidly" };
 
 export default function SleepPage({
   searchParams,

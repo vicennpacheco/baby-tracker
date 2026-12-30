@@ -1,12 +1,12 @@
 /**
  * Read-only check of a database after `prisma migrate deploy` (CLAUDE.md rule
- * 0.2, decisions 076 and 088):
+ * 0.2, decisions 076, 088 and 093):
  *
  *   npm run db:verify
  *
  * Connects to VERIFY_DATABASE_URL, or else DIRECT_URL, runs SELECTs only and
- * exits with code 1 if any check fails. Realtime checks are skipped on plain
- * PostgreSQL (CI).
+ * exits with code 1 if any check fails. Remote hosts require DATABASE_CA_CERT.
+ * Realtime checks are skipped on plain PostgreSQL (CI).
  */
 import { existsSync, readdirSync } from "node:fs";
 
@@ -16,6 +16,9 @@ import {
   type AppliedMigration,
   checkDatabase,
   type DatabaseSnapshot,
+  type RealtimePolicy,
+  resolveVerifySsl,
+  type TablePolicy,
 } from "./verify-db-checks";
 
 // Every household table whose changes the other devices must hear about
@@ -57,6 +60,13 @@ async function readSnapshot(client: Client): Promise<DatabaseSnapshot> {
            rolled_back_at IS NOT NULL AS "rolledBack"
     FROM public._prisma_migrations`);
 
+  const publicTables = await column<string>(
+    client,
+    `SELECT tablename FROM pg_catalog.pg_tables
+     WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`,
+    "tablename",
+  );
+
   const tablesWithoutRls = await column<string>(
     client,
     `SELECT tablename FROM pg_catalog.pg_tables
@@ -64,6 +74,14 @@ async function readSnapshot(client: Client): Promise<DatabaseSnapshot> {
        AND tablename <> '_prisma_migrations'`,
     "tablename",
   );
+
+  const { rows: publicPolicies } = await client.query<TablePolicy>(`
+    SELECT tablename AS "table",
+           policyname AS name,
+           cmd,
+           roles::text[] AS roles
+    FROM pg_catalog.pg_policies
+    WHERE schemaname = 'public'`);
 
   const withTrigger = new Set(
     await column<string>(
@@ -95,6 +113,26 @@ async function readSnapshot(client: Client): Promise<DatabaseSnapshot> {
          WHERE pubname = 'supabase_realtime' AND schemaname = 'public'`,
         "tablename",
       )
+    : [];
+
+  const [realtimeMessagesRls = false] = realtimeAvailable
+    ? await column<boolean>(
+        client,
+        `SELECT rowsecurity FROM pg_catalog.pg_tables
+         WHERE schemaname = 'realtime' AND tablename = 'messages'`,
+        "rowsecurity",
+      )
+    : [false];
+
+  const realtimePolicies = realtimeAvailable
+    ? (
+        await client.query<RealtimePolicy>(`
+          SELECT policyname AS name,
+                 cmd,
+                 roles::text[] AS roles
+          FROM pg_catalog.pg_policies
+          WHERE schemaname = 'realtime' AND tablename = 'messages'`)
+      ).rows
     : [];
 
   // Realtime names its daily partitions messages_YYYY_MM_DD (UTC). Catalogs
@@ -132,12 +170,16 @@ async function readSnapshot(client: Client): Promise<DatabaseSnapshot> {
   return {
     migrationFolders,
     appliedMigrations: migrations,
+    publicTables,
     tablesWithoutRls,
+    publicPolicies,
     recordTablesWithoutBroadcast: BROADCAST_TABLES.filter(
       (table) => !withTrigger.has(table),
     ),
     publishedAppTables,
     realtimeAvailable,
+    realtimeMessagesRls,
+    realtimePolicies,
     realtimePartition,
     tenantRoleBypassesRls,
   };
@@ -146,9 +188,7 @@ async function readSnapshot(client: Client): Promise<DatabaseSnapshot> {
 async function main(connectionString: string): Promise<void> {
   const client = new Client({
     connectionString,
-    ssl: caCert
-      ? { ca: caCert, rejectUnauthorized: true }
-      : { rejectUnauthorized: false },
+    ssl: resolveVerifySsl(connectionString, caCert),
   });
   await client.connect();
   try {

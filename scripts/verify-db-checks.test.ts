@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { checkDatabase, type DatabaseSnapshot } from "./verify-db-checks";
+import {
+  checkDatabase,
+  type DatabaseSnapshot,
+  resolveVerifySsl,
+} from "./verify-db-checks";
 
 const HEALTHY: DatabaseSnapshot = {
   migrationFolders: ["20261007220542_init", "20261008115554_invite_code_hash"],
@@ -12,10 +16,33 @@ const HEALTHY: DatabaseSnapshot = {
       rolledBack: false,
     },
   ],
+  publicTables: ["households", "feedings"],
   tablesWithoutRls: [],
+  publicPolicies: [
+    {
+      table: "households",
+      name: "Members can read their household",
+      cmd: "SELECT",
+      roles: ["authenticated"],
+    },
+    {
+      table: "feedings",
+      name: "Members can read feedings",
+      cmd: "SELECT",
+      roles: ["authenticated"],
+    },
+  ],
   recordTablesWithoutBroadcast: [],
   publishedAppTables: [],
   realtimeAvailable: true,
+  realtimeMessagesRls: true,
+  realtimePolicies: [
+    {
+      name: "Household members receive their changes",
+      cmd: "SELECT",
+      roles: ["authenticated"],
+    },
+  ],
   realtimePartition: "today",
   tenantRoleBypassesRls: false,
 };
@@ -126,10 +153,122 @@ describe("checkDatabase", () => {
     const plain = {
       ...HEALTHY,
       realtimeAvailable: false,
+      realtimeMessagesRls: false,
+      realtimePolicies: [],
       realtimePartition: "none" as const,
     };
-    expect(statusOf(plain, "realtime-partitions")).toBe("skipped");
     expect(statusOf(plain, "realtime-publication")).toBe("skipped");
+    expect(statusOf(plain, "realtime-policies")).toBe("skipped");
+    expect(statusOf(plain, "realtime-partitions")).toBe("skipped");
+  });
+
+  it("fails when a public table has no RLS policy", () => {
+    const result = checkDatabase({
+      ...HEALTHY,
+      publicPolicies: HEALTHY.publicPolicies.filter(
+        (p) => p.table !== "feedings",
+      ),
+    }).find((check) => check.name === "public-policies");
+    expect(result?.status).toBe("fail");
+    expect(result?.detail).toContain("feedings");
+  });
+
+  it("fails when a public policy grants access to anon, public or writes to authenticated", () => {
+    expect(
+      statusOf(
+        {
+          ...HEALTHY,
+          publicPolicies: [
+            ...HEALTHY.publicPolicies,
+            {
+              table: "feedings",
+              name: "Bad anon policy",
+              cmd: "SELECT",
+              roles: ["anon"],
+            },
+          ],
+        },
+        "public-policies",
+      ),
+    ).toBe("fail");
+
+    expect(
+      statusOf(
+        {
+          ...HEALTHY,
+          publicPolicies: [
+            ...HEALTHY.publicPolicies,
+            {
+              table: "feedings",
+              name: "Bad write policy",
+              cmd: "INSERT",
+              roles: ["authenticated"],
+            },
+          ],
+        },
+        "public-policies",
+      ),
+    ).toBe("fail");
+  });
+
+  it("allows K2 write policies scoped to app_tenant", () => {
+    expect(
+      statusOf(
+        {
+          ...HEALTHY,
+          publicPolicies: [
+            ...HEALTHY.publicPolicies,
+            {
+              table: "feedings",
+              name: "tenant_insert",
+              cmd: "INSERT",
+              roles: ["app_tenant"],
+            },
+          ],
+        },
+        "public-policies",
+      ),
+    ).toBe("pass");
+  });
+
+  it("fails when realtime.messages lacks RLS, the household SELECT policy, or has a write policy", () => {
+    expect(
+      statusOf({ ...HEALTHY, realtimeMessagesRls: false }, "realtime-policies"),
+    ).toBe("fail");
+
+    expect(
+      statusOf({ ...HEALTHY, realtimePolicies: [] }, "realtime-policies"),
+    ).toBe("fail");
+
+    expect(
+      statusOf(
+        {
+          ...HEALTHY,
+          realtimePolicies: [
+            ...HEALTHY.realtimePolicies,
+            {
+              name: "Clients can send",
+              cmd: "INSERT",
+              roles: ["authenticated"],
+            },
+          ],
+        },
+        "realtime-policies",
+      ),
+    ).toBe("fail");
+
+    expect(
+      statusOf(
+        {
+          ...HEALTHY,
+          realtimePolicies: [
+            ...HEALTHY.realtimePolicies,
+            { name: "Public read", cmd: "SELECT", roles: ["anon"] },
+          ],
+        },
+        "realtime-policies",
+      ),
+    ).toBe("fail");
   });
 
   it("fails when app_tenant bypasses RLS and skips it before K2", () => {
@@ -139,5 +278,35 @@ describe("checkDatabase", () => {
     expect(
       statusOf({ ...HEALTHY, tenantRoleBypassesRls: null }, "tenant-role"),
     ).toBe("skipped");
+  });
+});
+
+describe("resolveVerifySsl", () => {
+  const REMOTE =
+    "postgresql://prisma.abcdefghijklmnopqrst:secret@aws-1-eu-west-3.pooler.supabase.com:5432/postgres";
+  const LOOPBACK = "postgresql://postgres:postgres@127.0.0.1:5432/postgres";
+  const CA = "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----";
+
+  it("verifies certificates whenever DATABASE_CA_CERT is provided", () => {
+    expect(resolveVerifySsl(REMOTE, CA)).toEqual({
+      ca: CA,
+      rejectUnauthorized: true,
+    });
+  });
+
+  it("allows loopback connections without DATABASE_CA_CERT", () => {
+    expect(resolveVerifySsl(LOOPBACK, undefined)).toEqual({
+      rejectUnauthorized: false,
+    });
+    expect(resolveVerifySsl(LOOPBACK, "")).toEqual({
+      rejectUnauthorized: false,
+    });
+  });
+
+  it("refuses remote hosts without DATABASE_CA_CERT", () => {
+    expect(() => resolveVerifySsl(REMOTE, undefined)).toThrow(
+      /DATABASE_CA_CERT/,
+    );
+    expect(() => resolveVerifySsl(REMOTE, "   ")).toThrow(/DATABASE_CA_CERT/);
   });
 });

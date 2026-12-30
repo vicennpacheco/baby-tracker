@@ -127,3 +127,27 @@ export function summarizeDay(
     sleep: summarizeSleep(input.sleepSessions, day, now),
   };
 }
+
+/**
+ * Whether the queries already fetched for "Hoy" prove the baby has at least
+ * one record, so `hasAnyRecord` (5 extra lookups) can be skipped (decision 092).
+ */
+export function hasLoadedTodayRecords(loaded: {
+  summary: DailySummary;
+  lastFeeding: unknown;
+  activeFeeding: unknown;
+  activeSleep: unknown;
+  latestGrowth: unknown;
+}): boolean {
+  return (
+    loaded.lastFeeding !== null ||
+    loaded.activeFeeding !== null ||
+    loaded.activeSleep !== null ||
+    loaded.latestGrowth !== null ||
+    loaded.summary.feedings.count > 0 ||
+    loaded.summary.feedings.breastMs > 0 ||
+    loaded.summary.diapers.total > 0 ||
+    loaded.summary.sleep.count > 0 ||
+    loaded.summary.sleep.totalMs > 0
+  );
+}

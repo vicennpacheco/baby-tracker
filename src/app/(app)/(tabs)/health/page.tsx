@@ -19,7 +19,7 @@ import { authorNamesOf } from "@/lib/authors";
 import { env } from "@/lib/env";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Salud · Métricas Bebé" };
+export const metadata: Metadata = { title: "Salud · Nidly" };
 
 const KINDS: readonly HealthRecordKind[] = ["VACCINE", "MEDICATION"];
 

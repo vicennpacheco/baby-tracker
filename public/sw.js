@@ -1,4 +1,4 @@
-// Service worker of Métricas Bebé (CLAUDE.md §5, decision 072).
+// Service worker of Nidly (CLAUDE.md §5, decisions 072 and 094).
 //
 // It NEVER caches a response with the family's data: page loads (HTML),
 // React Server Component payloads and Server Actions always go to the
@@ -9,7 +9,7 @@
 //
 // Bump VERSION to store a newer /offline page; old caches are deleted.
 
-const VERSION = "v1";
+const VERSION = "v2";
 const CACHE = `offline-${VERSION}`;
 const OFFLINE_URL = "/offline";
 const PRECACHE = [OFFLINE_URL, "/icon/192", "/icon/512", "/apple-icon"];

@@ -8,7 +8,7 @@ import { NewDiaperForm } from "@/features/diapers/components/new-diaper-form";
 import { formatDateTimeLocalValue } from "@/lib/dates";
 import { env } from "@/lib/env";
 
-export const metadata: Metadata = { title: "Nuevo pañal · Métricas Bebé" };
+export const metadata: Metadata = { title: "Nuevo pañal · Nidly" };
 
 export default function NewDiaperPage(): ReactNode {
   return (

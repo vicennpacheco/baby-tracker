@@ -8,7 +8,7 @@ import { CreateHouseholdForm } from "@/features/household/components/create-hous
 import { formatDateInputValue } from "@/lib/dates";
 import { env } from "@/lib/env";
 
-export const metadata: Metadata = { title: "Crea tu familia · Métricas Bebé" };
+export const metadata: Metadata = { title: "Crea tu familia · Nidly" };
 
 // The form draws its own header: the title and the back control follow the
 // wizard step, which lives in the URL (?step=baby, decision 071).

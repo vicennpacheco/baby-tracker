@@ -2,6 +2,12 @@ import { z } from "zod";
 
 import { isEuSentryDsn } from "@/lib/sentry-privacy";
 
+// Zod 4 probes `Function("")` on first parse to enable its JIT compiler, which
+// trips our production CSP (no `'unsafe-eval'`, decision 090). Disabling JIT
+// here runs before any browser schema parses because instrumentation-client.ts
+// imports this module on every page.
+z.config({ jitless: true });
+
 // Client-safe variables only. Server-only variables live in `@/lib/env`.
 const publicEnvSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.url({ protocol: /^https?$/ }),

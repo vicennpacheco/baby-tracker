@@ -4,7 +4,7 @@
 
 > **SaaS B2C mobile-first** (PWA instalable) para que las familias registren en segundos el día a día de su bebé (tomas, pañales, sueño, crecimiento y salud) y lo **compartan en tiempo real** entre todos sus cuidadores, con datos protegidos en la UE.
 >
-> **Estado (2026-10-24):** el MVP, **«Métricas Bebé»**, está en producción desde el 2026-10-10 y lo usa una familia real en iOS y Android. **Nidly** es su evolución a SaaS multi-tenant y está **en marcha**: ver [`PLAN_ESCALABILIDAD_NIDLY.md`](./PLAN_ESCALABILIDAD_NIDLY.md). «Kidoo» era un nombre en clave y se ha **descartado** por riesgo de marca; el definitivo es **Nidly** (decisión 087). El plan se aprobó el 2026-10-24 y la fase **K0** está en marcha.
+> **Estado (2026-12-30):** **Nidly** (lanzada como MVP el 2026-10-10) está en producción y la usa una familia real en iOS y Android. Su evolución a SaaS multi-tenant está **en marcha**: ver [`PLAN_ESCALABILIDAD_NIDLY.md`](./PLAN_ESCALABILIDAD_NIDLY.md). «Kidoo» era un nombre en clave y se ha **descartado** por riesgo de marca; el nombre definitivo es **Nidly** (decisiones 087 y 094). El plan se aprobó el 2026-10-24 y la fase **K0** está en marcha.
 
 ---
 
@@ -190,7 +190,7 @@ baby-tracker/                    # se renombra con la marca definitiva (K9)
 
 ## Roadmap
 
-### MVP «Métricas Bebé» — ✅ terminado (2026-10-07 → 2026-10-12)
+### MVP (Nidly) — ✅ terminado (2026-10-07 → 2026-10-12)
 
 | Fase | Contenido | Estado |
 |---|---|---|
