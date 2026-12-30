@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { PRIVACY_POLICY_VERSION } from "@/features/auth/privacy-version";
 import { getInviteExpiry, hashInviteCode } from "@/features/household/service";
 import type {
   BottleContent,
@@ -65,6 +66,21 @@ export async function createFamily(): Promise<{
   const { userId } = await createMember(householdId);
   const { babyId } = await createBaby(householdId);
   return { householdId, userId, babyId };
+}
+
+export async function createPrivacyConsent(
+  userId: string,
+  input: { policyVersion?: string; acceptedAt?: Date } = {},
+): Promise<{ consentId: string }> {
+  const { id } = await db.privacyConsent.create({
+    data: {
+      userId,
+      policyVersion: input.policyVersion ?? PRIVACY_POLICY_VERSION,
+      acceptedAt: input.acceptedAt,
+    },
+    select: { id: true },
+  });
+  return { consentId: id };
 }
 
 /** Stores the invite the way the app does: only the hash of `code`. */

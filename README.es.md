@@ -258,6 +258,8 @@ cp .env.example .env          # Hoy: datos del proyecto Supabase; desde K0: los 
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Clave publicable (`sb_publishable_…`) | Auth y Realtime en el cliente |
 | `APP_TIMEZONE` | — (por defecto `Europe/Madrid`; desde K2, zona por defecto de las familias nuevas) | Cálculo de "hoy" |
 | `DATABASE_CA_CERT` | Database → Settings → SSL configuration (PEM) | Verificación TLS; obligatorio en producción |
+| `PRIVACY_CONTACT_EMAIL` | — (obligatorio en producción) | Correo de contacto mostrado en `/privacy` y `/delete-account` |
+| `SUPABASE_SECRET_KEY` | Project Settings → API Keys (solo servidor, opcional) | Eliminación de cuenta en Supabase Auth |
 
 | Script | Uso |
 |---|---|

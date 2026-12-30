@@ -66,13 +66,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
 export const config = {
   matcher: [
-    // Everything except static assets, image optimization and the PWA's
-    // public files: the browser fetches the manifest, the service worker,
-    // the icons and the offline page without the session, and a redirect
-    // to /login would break installing the app (decision 072). The Sentry
-    // tunnel (/monitoring, decision 086) carries error reports, also from
-    // signed-out pages. Anchored, so a future route that merely starts with
-    // one of these names still refreshes the session.
-    "/((?!_next/static|_next/image|favicon.ico|manifest\\.webmanifest$|sw\\.js$|icon/|apple-icon$|offline$|monitoring$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // Everything except static assets, image optimization, the PWA's public
+    // files, the Sentry tunnel and the public legal pages (/privacy and
+    // /delete-account, decision 095/096). Anchored, so a future route that
+    // merely starts with one of these names still refreshes the session.
+    "/((?!_next/static|_next/image|favicon.ico|manifest\\.webmanifest$|sw\\.js$|icon/|apple-icon$|offline$|monitoring$|privacy$|delete-account$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

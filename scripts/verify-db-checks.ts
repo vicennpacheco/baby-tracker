@@ -121,13 +121,20 @@ function checkMigrations(snapshot: DatabaseSnapshot): CheckResult {
 
 const DISALLOWED_PUBLIC_ROLES = new Set(["anon", "public"]);
 
+/**
+ * Tables only the server role reads and writes: RLS enabled and no policies at
+ * all, so the browser can never reach them (decision 095). Listed by name, so
+ * a new table without policies still fails until someone decides it here.
+ */
+const SERVER_ONLY_TABLES = new Set(["privacy_consents"]);
+
 function checkPublicPolicies(snapshot: DatabaseSnapshot): CheckResult {
   const name = "public-policies";
   const tablesWithPolicies = new Set(
     snapshot.publicPolicies.map((policy) => policy.table),
   );
   const missingTables = snapshot.publicTables.filter(
-    (table) => !tablesWithPolicies.has(table),
+    (table) => !tablesWithPolicies.has(table) && !SERVER_ONLY_TABLES.has(table),
   );
   const problems: string[] = [];
 
@@ -136,6 +143,9 @@ function checkPublicPolicies(snapshot: DatabaseSnapshot): CheckResult {
   }
 
   for (const policy of snapshot.publicPolicies) {
+    if (SERVER_ONLY_TABLES.has(policy.table)) {
+      problems.push(`${policy.table} "${policy.name}" on a server-only table`);
+    }
     const disallowed = policy.roles.filter((role) =>
       DISALLOWED_PUBLIC_ROLES.has(role),
     );

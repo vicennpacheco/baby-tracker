@@ -104,6 +104,40 @@ describe("checkDatabase", () => {
     ).toBe("fail");
   });
 
+  it("accepts a server-only table only while it has no policies", () => {
+    const publicTables = [...HEALTHY.publicTables, "privacy_consents"];
+    expect(statusOf({ ...HEALTHY, publicTables }, "public-policies")).toBe(
+      "pass",
+    );
+    expect(
+      statusOf(
+        {
+          ...HEALTHY,
+          publicTables,
+          publicPolicies: [
+            ...HEALTHY.publicPolicies,
+            {
+              table: "privacy_consents",
+              name: "Anyone signed in can read consents",
+              cmd: "SELECT",
+              roles: ["authenticated"],
+            },
+          ],
+        },
+        "public-policies",
+      ),
+    ).toBe("fail");
+  });
+
+  it("fails on any other table without policies", () => {
+    expect(
+      statusOf(
+        { ...HEALTHY, publicTables: [...HEALTHY.publicTables, "new_table"] },
+        "public-policies",
+      ),
+    ).toBe("fail");
+  });
+
   it("names the tables without RLS", () => {
     const result = checkDatabase({
       ...HEALTHY,

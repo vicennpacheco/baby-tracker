@@ -29,6 +29,28 @@ const serverEnvSchema = z
     // Set by Vercel. NODE_ENV cannot tell a real deployment apart, because
     // `next build` runs with NODE_ENV=production on every machine.
     VERCEL_ENV: z.enum(["development", "preview", "production"]).optional(),
+    // Contact address shown on /privacy and /delete-account. Never committed
+    // to the repo; required before launching to production (decision 095).
+    PRIVACY_CONTACT_EMAIL: z.preprocess(
+      (value) =>
+        typeof value === "string" && value.trim() === "" ? undefined : value,
+      z.email().optional(),
+    ),
+    // Server-only Supabase secret key used exclusively by src/lib/supabase/admin.ts
+    // for self-service Auth user deletion (decision 096). Optional: when absent,
+    // deleteAccount fails cleanly before touching any database row.
+    SUPABASE_SECRET_KEY: z.preprocess(
+      (value) =>
+        typeof value === "string" && value.trim() === "" ? undefined : value,
+      z
+        .string()
+        .min(1)
+        .refine((value) => !value.startsWith("sb_publishable_"), {
+          error:
+            "SUPABASE_SECRET_KEY must be a secret key, never the publishable key",
+        })
+        .optional(),
+    ),
   })
   .refine((vars) => vars.VERCEL_ENV !== "production" || vars.DATABASE_CA_CERT, {
     error: "DATABASE_CA_CERT is required in the production deployment",

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
 import { CodeStep } from "@/features/auth/components/code-step";
@@ -40,6 +41,14 @@ export function LoginFlow(): ReactNode {
           onChangeEmail={() => setStep({ name: "email" })}
         />
       )}
+      <footer className="flex justify-center">
+        <Link
+          href="/privacy"
+          className="inline-flex min-h-12 items-center px-3 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          Política de privacidad de Nidly
+        </Link>
+      </footer>
     </>
   );
 }

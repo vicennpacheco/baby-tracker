@@ -9,11 +9,13 @@ import {
 } from "@/features/auth/session";
 
 // vi.mock factories are hoisted above imports; vi.hoisted shares the mocks.
-const { getClaims, getMemberByUserId, getPrimaryBaby } = vi.hoisted(() => ({
-  getClaims: vi.fn(),
-  getMemberByUserId: vi.fn(),
-  getPrimaryBaby: vi.fn(),
-}));
+const { getClaims, getMemberByUserId, getPrimaryBaby, hasPrivacyConsent } =
+  vi.hoisted(() => ({
+    getClaims: vi.fn(),
+    getMemberByUserId: vi.fn(),
+    getPrimaryBaby: vi.fn(),
+    hasPrivacyConsent: vi.fn(),
+  }));
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => undefined) }));
 vi.mock("next/navigation", () => ({
@@ -27,6 +29,7 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/features/auth/queries", () => ({
   getMemberByUserId,
   getPrimaryBaby,
+  hasPrivacyConsent,
 }));
 
 const MEMBER = {
@@ -40,6 +43,7 @@ const SIGNED_IN = { data: { claims: { sub: "u1" } }, error: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  hasPrivacyConsent.mockResolvedValue(true);
 });
 
 describe("requireUserId", () => {
@@ -74,6 +78,22 @@ describe("requireMember", () => {
     await expect(requireMember()).resolves.toEqual(MEMBER);
     expect(getMemberByUserId).toHaveBeenCalledWith("u1");
   });
+
+  it("redirects to /consent when the user has not accepted the current policy", async () => {
+    getClaims.mockResolvedValue(SIGNED_IN);
+    getMemberByUserId.mockResolvedValue(MEMBER);
+    hasPrivacyConsent.mockResolvedValue(false);
+    await expect(requireMember()).rejects.toThrow("REDIRECT:/consent");
+  });
+
+  it("allows exiting or deleting a household without accepting consent", async () => {
+    getClaims.mockResolvedValue(SIGNED_IN);
+    getMemberByUserId.mockResolvedValue(MEMBER);
+    hasPrivacyConsent.mockResolvedValue(false);
+    await expect(requireMember({ allowWithoutConsent: true })).resolves.toEqual(
+      MEMBER,
+    );
+  });
 });
 
 describe("requireNoHousehold", () => {
@@ -81,6 +101,12 @@ describe("requireNoHousehold", () => {
     getClaims.mockResolvedValue({ data: null, error: new Error("expired") });
     await expect(requireNoHousehold()).rejects.toThrow("REDIRECT:/login");
     expect(getMemberByUserId).not.toHaveBeenCalled();
+  });
+
+  it("redirects to /consent before onboarding when consent is missing", async () => {
+    getClaims.mockResolvedValue(SIGNED_IN);
+    hasPrivacyConsent.mockResolvedValue(false);
+    await expect(requireNoHousehold()).rejects.toThrow("REDIRECT:/consent");
   });
 
   it("sends a user who already has a household home", async () => {

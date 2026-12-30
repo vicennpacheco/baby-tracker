@@ -277,6 +277,8 @@ cp .env.example .env          # Today: the Supabase project's values; from K0 on
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Publishable key (`sb_publishable_…`) | Auth and Realtime in the browser |
 | `APP_TIMEZONE` | — (defaults to `Europe/Madrid`; from K2 on, the default for new families) | Computing "today" |
 | `DATABASE_CA_CERT` | Database → Settings → SSL configuration (PEM) | Full TLS verification; required in production |
+| `PRIVACY_CONTACT_EMAIL` | — (required in production) | Privacy contact email shown on `/privacy` and `/delete-account` |
+| `SUPABASE_SECRET_KEY` | Project Settings → API Keys (server only, optional) | Self-service account deletion in Supabase Auth |
 
 | Script | Purpose |
 |---|---|

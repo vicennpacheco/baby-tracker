@@ -68,6 +68,21 @@ model HouseholdInvite {
   @@map("household_invites")
 }
 
+/// Explicit, versioned privacy consent (GDPR art. 9.2.a). Keyed by Supabase
+/// Auth user id (no FK: auth is not managed by Prisma, decision 031) and
+/// policy version so future updates keep the previous audit record.
+model PrivacyConsent {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  policyVersion String   @map("policy_version")
+  acceptedAt    DateTime @default(now()) @map("accepted_at") @db.Timestamptz(3)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([userId, policyVersion])
+  @@map("privacy_consents")
+}
+
 // ─── Baby ────────────────────────────────────────────────────────────────────
 
 enum BabySex {
