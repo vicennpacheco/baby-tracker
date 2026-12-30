@@ -13,7 +13,7 @@ import { suggestNextBreast } from "@/features/feeding/service";
 import { formatDateTimeLocalValue } from "@/lib/dates";
 import { env } from "@/lib/env";
 
-export const metadata: Metadata = { title: "Nueva toma · Métricas Bebé" };
+export const metadata: Metadata = { title: "Nueva toma · Nidly" };
 
 /** A breast feeding typed by hand usually ended just now, after ~15 min. */
 const DEFAULT_BREAST_MINUTES = 15;

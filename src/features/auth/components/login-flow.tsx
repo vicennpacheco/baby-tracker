@@ -17,9 +17,7 @@ export function LoginFlow(): ReactNode {
     <>
       <header className="flex flex-col gap-2">
         <h1 className="text-3xl font-semibold">
-          {step.name === "email"
-            ? "Entra en Métricas Bebé"
-            : "Escribe el código"}
+          {step.name === "email" ? "Entra en Nidly" : "Escribe el código"}
         </h1>
         {step.name === "email" && (
           <p className="text-muted-foreground">

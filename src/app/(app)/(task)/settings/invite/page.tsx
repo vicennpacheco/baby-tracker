@@ -14,7 +14,7 @@ import { MAX_HOUSEHOLD_MEMBERS } from "@/features/household/service";
 import { formatRelativeDayTime } from "@/lib/dates";
 import { env } from "@/lib/env";
 
-export const metadata: Metadata = { title: "Invitar · Métricas Bebé" };
+export const metadata: Metadata = { title: "Invitar · Nidly" };
 
 // Reached from Hoy and from Más; Atrás goes home until Ajustes hosts the
 // invite.

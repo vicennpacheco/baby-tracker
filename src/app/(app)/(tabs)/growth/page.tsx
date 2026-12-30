@@ -17,7 +17,7 @@ import { authorNamesOf } from "@/lib/authors";
 import { env } from "@/lib/env";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Crecimiento · Métricas Bebé" };
+export const metadata: Metadata = { title: "Crecimiento · Nidly" };
 
 export default function GrowthPage(): ReactNode {
   return (

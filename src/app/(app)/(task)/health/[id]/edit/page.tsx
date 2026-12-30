@@ -16,7 +16,7 @@ import { authorLabel, authorNamesOf, describeAuthorship } from "@/lib/authors";
 import { formatDateTimeLocalValue } from "@/lib/dates";
 import { env } from "@/lib/env";
 
-export const metadata: Metadata = { title: "Editar registro · Métricas Bebé" };
+export const metadata: Metadata = { title: "Editar registro · Nidly" };
 
 export default function EditHealthPage({
   params,

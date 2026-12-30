@@ -19,7 +19,7 @@ import {
 } from "@/lib/dates";
 import { env } from "@/lib/env";
 
-export const metadata: Metadata = { title: "Editar pañal · Métricas Bebé" };
+export const metadata: Metadata = { title: "Editar pañal · Nidly" };
 
 export default function EditDiaperPage({
   params,

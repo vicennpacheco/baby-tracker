@@ -37,7 +37,7 @@ import {
 } from "@/lib/dates";
 import { env } from "@/lib/env";
 
-export const metadata: Metadata = { title: "Hoy · Métricas Bebé" };
+export const metadata: Metadata = { title: "Hoy · Nidly" };
 
 export default function TodayPage({ searchParams }: PageProps<"/">): ReactNode {
   return (

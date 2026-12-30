@@ -8,7 +8,7 @@ import { NewGrowthForm } from "@/features/growth/components/new-growth-form";
 import { formatDateTimeLocalValue } from "@/lib/dates";
 import { env } from "@/lib/env";
 
-export const metadata: Metadata = { title: "Nueva medida · Métricas Bebé" };
+export const metadata: Metadata = { title: "Nueva medida · Nidly" };
 
 export default function NewGrowthPage(): ReactNode {
   return (

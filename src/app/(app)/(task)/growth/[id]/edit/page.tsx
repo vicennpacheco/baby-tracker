@@ -16,7 +16,7 @@ import { authorLabel, authorNamesOf, describeAuthorship } from "@/lib/authors";
 import { formatDateTimeLocalValue } from "@/lib/dates";
 import { env } from "@/lib/env";
 
-export const metadata: Metadata = { title: "Editar medida · Métricas Bebé" };
+export const metadata: Metadata = { title: "Editar medida · Nidly" };
 
 export default function EditGrowthPage({
   params,

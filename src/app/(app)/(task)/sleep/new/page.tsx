@@ -8,7 +8,7 @@ import { NewSleepForm } from "@/features/sleep/components/new-sleep-form";
 import { formatDateTimeLocalValue } from "@/lib/dates";
 import { env } from "@/lib/env";
 
-export const metadata: Metadata = { title: "Nueva siesta · Métricas Bebé" };
+export const metadata: Metadata = { title: "Nueva siesta · Nidly" };
 
 /** A siesta typed by hand usually ended just now, after about an hour. */
 const DEFAULT_SLEEP_MINUTES = 60;

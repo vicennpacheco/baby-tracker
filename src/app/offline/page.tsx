@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Sin conexión · Métricas Bebé" };
+export const metadata: Metadata = { title: "Sin conexión · Nidly" };
 
 // What the service worker shows when a page cannot load (decision 072).
 // Static, with no session or data, so it can be cached (CLAUDE.md §5).
@@ -16,8 +16,8 @@ export default function OfflinePage(): ReactNode {
         <WifiOff aria-hidden className="size-8 text-muted-foreground" />
         <h1 className="text-3xl font-semibold text-balance">Sin conexión</h1>
         <p className="text-muted-foreground">
-          Para ver y guardar los registros, Métricas Bebé necesita internet.
-          Comprueba la conexión y vuelve a intentarlo.
+          Para ver y guardar los registros, Nidly necesita internet. Comprueba
+          la conexión y vuelve a intentarlo.
         </p>
       </div>
       {/* A full page load, not <Link>: offline, the router holds a client

@@ -7,7 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
-  title: "Página no encontrada · Métricas Bebé",
+  title: "Página no encontrada · Nidly",
 };
 
 // A URL that matches no route (a mistyped or stale link). Inside the root

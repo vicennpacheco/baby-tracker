@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     // Fixed identity: a later change of start_url is not a new app.
     id: "/",
-    name: "Métricas Bebé",
-    short_name: "Métricas Bebé",
+    name: "Nidly",
+    short_name: "Nidly",
     description:
       "Registro rápido de tomas, pañales, sueño, crecimiento y salud del bebé.",
     lang: "es",

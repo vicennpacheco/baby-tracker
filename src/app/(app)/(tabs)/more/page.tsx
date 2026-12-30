@@ -11,7 +11,7 @@ import { InvitePartnerCard } from "@/features/household/components/invite-partne
 import { listHouseholdMembers } from "@/features/household/queries";
 import { MAX_HOUSEHOLD_MEMBERS } from "@/features/household/service";
 
-export const metadata: Metadata = { title: "Más · Métricas Bebé" };
+export const metadata: Metadata = { title: "Más · Nidly" };
 
 // A screen of large cards, not a hidden menu (CLAUDE.md §4.3).
 export default function MorePage(): ReactNode {

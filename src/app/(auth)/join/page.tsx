@@ -7,7 +7,7 @@ import { SignOutButton } from "@/features/auth/components/sign-out-button";
 import { requireNoHousehold } from "@/features/auth/session";
 import { JoinOptions } from "@/features/household/components/join-options";
 
-export const metadata: Metadata = { title: "Tu familia · Métricas Bebé" };
+export const metadata: Metadata = { title: "Tu familia · Nidly" };
 
 // Landing for signed-in users without a household (requireMember() sends
 // them here). The header is static; the session check streams in.

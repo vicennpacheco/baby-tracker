@@ -25,7 +25,7 @@ import { dayNavProps, formatDayLabel, resolveDay } from "@/lib/dates";
 import { env } from "@/lib/env";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Tomas · Métricas Bebé" };
+export const metadata: Metadata = { title: "Tomas · Nidly" };
 
 export default function FeedingPage({
   searchParams,
